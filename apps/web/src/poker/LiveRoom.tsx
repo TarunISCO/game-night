@@ -29,8 +29,14 @@ export default function LiveRoom({
 }) {
   const { table, seats, yourSeat, hand, handNumber, turn, turnDeadline, resultsUntil, paused } =
     view;
-  const { animation, chipMotion, resultsElapsedMs } = view;
+  const { animation, chipMotion, resultsElapsedMs, tournament } = view;
   const summary = hand?.street === 'complete';
+  const tournamentFinished = !!tournament?.result;
+  const eliminated = (seat: number, stack: number) =>
+    tournament !== null &&
+    stack === 0 &&
+    (summary || !hand?.players.some((player) => player.seat === seat));
+  const yourEntry = seats.find(({ seat }) => seat === yourSeat);
   const visibleBoard = hand?.board.slice(0, animation?.boardFrom) ?? [];
   const seated = seats.filter(({ connected, stack }) => connected && stack > 0).length;
   const nickname = (seat: number) =>
@@ -96,6 +102,11 @@ export default function LiveRoom({
         <div>
           <p className="eyebrow">
             {limits[table.limit]} · {table.smallBlind}/{table.bigBlind}
+            {tournament
+              ? ` · Tournament · Level ${tournament.level}`
+              : table.blindLevelMinutes != null
+                ? ' · Tournament'
+                : ''}
           </p>
           <h2>{table.name}</h2>
         </div>
@@ -110,12 +121,27 @@ export default function LiveRoom({
         </div>
         <aside className="online-panel room-details">
           {!connected && <p role="status">Reconnecting to the table…</p>}
-          {paused && (
+          {tournament?.result && !animation && (
+            <p role="status">
+              {tournament.result.winner
+                ? `${tournament.result.winner.nickname} (seat ${tournament.result.winner.seat + 1}) won the tournament.`
+                : 'The tournament ended without a winner.'}
+            </p>
+          )}
+          {tournament?.nextLevelInMs != null && (
+            <BlindCountdown
+              key={receivedAt}
+              remainingMs={tournament.nextLevelInMs}
+              receivedAt={receivedAt}
+              paused={paused}
+            />
+          )}
+          {paused && !tournamentFinished && (
             <p role="status">
               {hand && !summary ? 'The next hand is paused.' : 'Dealing is paused.'}
             </p>
           )}
-          {view.isHost && (
+          {view.isHost && !tournamentFinished && (
             <button
               className="btn secondary"
               disabled={!connected}
@@ -128,7 +154,15 @@ export default function LiveRoom({
                   : 'Pause dealing'}
             </button>
           )}
-          <h3>{yourSeat === null ? 'Choose a seat' : `You are in seat ${yourSeat + 1}`}</h3>
+          <h3>
+            {yourSeat === null
+              ? tournament
+                ? 'Spectating · seats locked'
+                : 'Choose a seat'
+              : yourEntry && eliminated(yourSeat, yourEntry.stack)
+                ? 'Eliminated · spectating'
+                : `You are in seat ${yourSeat + 1}`}
+          </h3>
           {seats.some(({ seat, kickPending }) => seat === yourSeat && kickPending) && (
             <p role="status">The host will remove you after this hand.</p>
           )}
@@ -148,6 +182,7 @@ export default function LiveRoom({
                       <span>
                         {seat + 1}. {entry.nickname}
                         {seat === yourSeat ? ' (you)' : ''} · {fmt(entry.stack)}
+                        {eliminated(seat, entry.stack) ? ' · eliminated' : ''}
                         {entry.connected ? '' : ' · away'}
                         {entry.kickPending ? ' · removal queued' : ''}
                       </span>
@@ -162,6 +197,8 @@ export default function LiveRoom({
                         </button>
                       )}
                     </>
+                  ) : tournament ? (
+                    <span>{seat + 1}. Empty</span>
                   ) : (
                     <button
                       className="btn secondary"
@@ -239,7 +276,7 @@ export default function LiveRoom({
                       Results window: <Countdown key={resultsUntil} deadline={resultsUntil} />
                     </p>
                   ) : (
-                    !paused && <p>Waiting for two ready players.</p>
+                    !paused && !tournamentFinished && <p>Waiting for two ready players.</p>
                   )}
                 </>
               ) : (
@@ -273,6 +310,31 @@ export default function LiveRoom({
         </aside>
       </div>
     </main>
+  );
+}
+
+function BlindCountdown({
+  remainingMs,
+  receivedAt,
+  paused,
+}: {
+  remainingMs: number;
+  receivedAt: number;
+  paused: boolean;
+}) {
+  const [now, setNow] = useState(() => performance.now());
+  useEffect(() => {
+    if (paused || remainingMs <= 0) return;
+    const interval = window.setInterval(() => setNow(performance.now()), 200);
+    return () => window.clearInterval(interval);
+  }, [paused, remainingMs]);
+  const seconds = Math.ceil((remainingMs - (paused ? 0 : Math.max(0, now - receivedAt))) / 1000);
+  if (seconds <= 0) return <p>Blinds increase next hand.</p>;
+  return (
+    <p>
+      Next blind level{paused ? ' (paused)' : ''}: {Math.floor(seconds / 60)}:
+      {String(seconds % 60).padStart(2, '0')}
+    </p>
   );
 }
 

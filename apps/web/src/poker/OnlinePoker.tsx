@@ -15,6 +15,7 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
   const { sdk, roomId, snapshot, busy, connected, error, connect, leave, resume, send } =
     usePoker();
   const [nickname, setNickname] = useState('');
+  const [tournament, setTournament] = useState(false);
   const [enteredCode, setEnteredCode] = useState<string | null>(null);
   const joinPassword = useRef<HTMLInputElement>(null);
   const [retry, setRetry] = useState(0);
@@ -43,6 +44,7 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
         smallBlind: Number(fields.get('smallBlind')),
         bigBlind: Number(fields.get('bigBlind')),
         turnSeconds: Number(fields.get('turnSeconds')),
+        blindLevelMinutes: tournament ? Number(fields.get('blindLevelMinutes')) : null,
       };
       return sdk.create('poker', {
         ...settings,
@@ -145,6 +147,27 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
                   </label>
                 </div>
                 <label className="check-choice">
+                  <input
+                    type="checkbox"
+                    checked={tournament}
+                    onChange={(event) => setTournament(event.target.checked)}
+                  />{' '}
+                  Single-table tournament
+                </label>
+                {tournament && (
+                  <label>
+                    Minutes per blind level
+                    <input
+                      name="blindLevelMinutes"
+                      type="number"
+                      min="1"
+                      max="1440"
+                      defaultValue="5"
+                      required
+                    />
+                  </label>
+                )}
+                <label className="check-choice">
                   <input type="checkbox" name="inviteOnly" defaultChecked /> Invite only
                 </label>
                 <label>
@@ -156,9 +179,13 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
                     maxLength={128}
                   />
                 </label>
-                <label className="check-choice">
-                  <input type="checkbox" name="rebuys" /> Allow rebuys at zero chips
-                </label>
+                {tournament ? (
+                  <p>Seats lock at the first deal. No rebuys.</p>
+                ) : (
+                  <label className="check-choice">
+                    <input type="checkbox" name="rebuys" /> Allow rebuys at zero chips
+                  </label>
+                )}
                 <button className="btn" disabled={busy || !nickname.trim()}>
                   Create table
                 </button>
@@ -213,6 +240,7 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
                             ? `${limits[room.metadata.limit]} · ${room.metadata.buyIn} chips · `
                             : ''}
                           {room.clients} online
+                          {room.metadata?.tournament ? ' · Tournament' : ''}
                           {room.metadata?.passwordRequired ? ' · Password required' : ''}
                         </p>
                       </div>

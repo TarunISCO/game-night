@@ -5,6 +5,13 @@ import * as serverRandom from '@game-night/engine-core/server';
 import { createHoldemDeck, type Card, type PokerRoomView } from '@game-night/game-poker';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createGameServer } from '../src/server.js';
+import { Tournament } from '../src/tournament.js';
+
+const testClock = vi.hoisted(() => ({ offset: 0 }));
+vi.mock('node:perf_hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:perf_hooks')>();
+  return { ...actual, performance: { now: () => actual.performance.now() + testClock.offset } };
+});
 
 const http = createServer();
 const server = createGameServer(http);
@@ -81,6 +88,19 @@ it('rejects invalid table settings without creating a playable room', async () =
   await expect(client.create('poker', { ...options(20), smallBlind: 20 })).rejects.toThrow(
     'Blinds must be in order',
   );
+});
+
+it.each([0, 1441, 1.5])(
+  'rejects an invalid tournament interval (%s)',
+  async (blindLevelMinutes) => {
+    await expect(client.create('poker', { ...options(20), blindLevelMinutes })).rejects.toThrow();
+  },
+);
+
+it('rejects tournaments configured with rebuys', async () => {
+  await expect(
+    client.create('poker', { ...options(20), blindLevelMinutes: 5, rebuys: true }),
+  ).rejects.toThrow('Tournaments do not allow rebuys');
 });
 
 it('lists public tables but never advertises invite-only tables or creator tokens', async () => {
@@ -522,8 +542,14 @@ it('passes host controls again if the queued player inherited them during the ha
   }
 });
 
-it.each([true, false])('only allows a busted seat to rebuy when enabled (%s)', async (rebuys) => {
-  const host = observe(await client.create('poker', { ...options(20), buyIn: 10, rebuys }));
+it.each([
+  { mode: 'casual with rebuys', rebuys: true, blindLevelMinutes: null },
+  { mode: 'casual without rebuys', rebuys: false, blindLevelMinutes: null },
+  { mode: 'tournament', rebuys: false, blindLevelMinutes: 5 },
+])('settles an elimination hand in $mode', async ({ rebuys, blindLevelMinutes }) => {
+  const host = observe(
+    await client.create('poker', { ...options(20), buyIn: 10, rebuys, blindLevelMinutes }),
+  );
   const guest = observe(await client.joinById(host.roomId, { nickname: 'Guest' }));
   const deck = createHoldemDeck();
   // Heads-up order is big blind then button. Give the big blind aces on a dry board.
@@ -570,6 +596,15 @@ it.each([true, false])('only allows a busted seat to rebuy when enabled (%s)', a
     expect(runout.hand?.showdown.map(({ seat }) => seat).sort()).toEqual([0, 4]);
     expect(runout.animation?.boardMs).toBeGreaterThan(0);
     expect(runout.animation?.showdownMs).toBeGreaterThan(0);
+    if (blindLevelMinutes !== null) {
+      expect(runout.tournament).toMatchObject({
+        nextLevelInMs: null,
+        result: {
+          winner: other === host ? { seat: 0, nickname: 'Host' } : { seat: 4, nickname: 'Guest' },
+        },
+      });
+      expect(runout.seats.find(({ seat }) => seat === runout.yourSeat)?.stack).toBe(0);
+    }
     const results = await message<PokerRoomView>(button, 'view', (v) => v.resultsUntil !== null);
     expect(results.resultsUntil! - Date.now()).toBeGreaterThan(7_700);
     expect(results.animation).toBeNull();
@@ -592,4 +627,134 @@ it.each([true, false])('only allows a busted seat to rebuy when enabled (%s)', a
     stub.mockRestore();
     await Promise.all([host.leave(), guest.leave()]);
   }
+});
+
+it('locks tournament entry, keeps reserved stacks eligible, and raises blinds only in the next hand', async () => {
+  const host = observe(await client.create('poker', { ...options(20), blindLevelMinutes: 1 }));
+  const guest = observe(await client.joinById(host.roomId, { nickname: 'Guest' }));
+  const away = observe(await client.joinById(host.roomId, { nickname: 'Away' }));
+  let returning: Room | undefined;
+  let spectator: Room | undefined;
+  try {
+    await sit(host, 0);
+    await sit(guest, 4);
+    await sit(away, 7);
+    away.reconnection.enabled = false;
+    const reserved = message<PokerRoomView>(host, 'view', (v) =>
+      v.seats.some(({ seat, connected }) => seat === 7 && !connected),
+    );
+    const token = away.reconnectionToken;
+    away.connection.close();
+    await reserved;
+
+    const started = readyTurn(host);
+    host.send('start');
+    const first = await started;
+    expect(first.hand?.players.map(({ seat }) => seat).sort()).toEqual([0, 4]);
+    expect(first.tournament).toMatchObject({ level: 1, result: null });
+    expect(first.tournament?.nextLevelInMs).toBeGreaterThan(0);
+
+    spectator = observe(await client.joinById(host.roomId, { nickname: 'Spectator' }));
+    const denied = message<{ message: string }>(spectator, 'room-error');
+    spectator.send('sit', { seat: 1 });
+    expect((await denied).message).toMatch('Tournament seats are locked');
+    expect(await view(spectator)).toMatchObject({
+      yourSeat: null,
+      hand: { yourCards: null, legalActions: [] },
+    });
+
+    testClock.offset += 30_000;
+    const paused = message<PokerRoomView>(host, 'view', (v) => v.paused);
+    host.send('set-pause', { paused: true });
+    const timeLeft = (await paused).tournament?.nextLevelInMs;
+    expect(timeLeft).toBeGreaterThan(0);
+    testClock.offset += 120_000;
+    expect((await view(host)).tournament?.nextLevelInMs).toBe(timeLeft);
+
+    const resumed = message<PokerRoomView>(host, 'view', (v) => !v.paused);
+    host.send('set-pause', { paused: false });
+    await resumed;
+    testClock.offset += 30_000;
+    expect(await view(host)).toMatchObject({
+      table: { smallBlind: 5, bigBlind: 10 },
+      tournament: { level: 1, nextLevelInMs: 0 },
+      turnDeadline: first.turnDeadline,
+    });
+
+    const result = message<PokerRoomView>(host, 'view', (v) => v.resultsUntil !== null);
+    const actor = first.hand?.actingSeat === 0 ? host : guest;
+    actor.send('act', { handNumber: 1, turn: first.turn, action: { type: 'fold' } });
+    await result;
+
+    const left = message<PokerRoomView>(host, 'view', (v) => v.seats.length === 2);
+    await guest.leave();
+    expect(await left).toMatchObject({ tournament: { result: null } });
+    const waiting = await message<PokerRoomView>(
+      host,
+      'view',
+      (v) => v.resultsUntil === null,
+      10_000,
+    );
+    expect(waiting).toMatchObject({ handNumber: 1, tournament: { result: null } });
+
+    returning = observe(await client.reconnect(token));
+    const next = await view(returning);
+    expect(next).toMatchObject({
+      yourSeat: 7,
+      handNumber: 2,
+      table: { smallBlind: 10, bigBlind: 20 },
+      tournament: { level: 2, result: null },
+    });
+    expect(next.hand?.players.map(({ streetCommitted }) => streetCommitted).sort()).toEqual([
+      10, 20,
+    ]);
+    expect(next.hand?.players.reduce((total, p) => total + p.stack + p.streetCommitted, 0)).toBe(
+      400 + (first.hand?.actingSeat === 0 ? -5 : 5),
+    );
+  } finally {
+    testClock.offset = 0;
+    await Promise.all([
+      host.leave(),
+      guest.leave(),
+      spectator?.leave(),
+      returning?.leave() ?? away.leave(),
+    ]);
+  }
+}, 15_000);
+
+it('retires forfeited stacks after settlement and can finish without a winner', async () => {
+  const host = observe(await client.create('poker', { ...options(20), blindLevelMinutes: 1 }));
+  const first = observe(await client.joinById(host.roomId, { nickname: 'One' }));
+  const second = observe(await client.joinById(host.roomId, { nickname: 'Two' }));
+  try {
+    await sit(first, 0);
+    await sit(second, 4);
+    const started = readyTurn(host);
+    host.send('start');
+    const hand = await started;
+    const departing = hand.hand?.actingSeat === 0 ? first : second;
+    const target = hand.seats.find(({ seat }) => seat !== hand.hand?.actingSeat)!;
+    const queued = message<PokerRoomView>(host, 'view', (v) => v.seats.some((p) => p.kickPending));
+    host.send('kick', { seat: target.seat, seatedOrder: target.seatedOrder });
+    expect(await queued).toMatchObject({ tournament: { result: null } });
+
+    const settled = message<PokerRoomView>(host, 'view', (v) => v.hand?.street === 'complete');
+    await departing.leave();
+    const result = await settled;
+    expect(result.hand?.settlement?.pots[0]?.awards).toEqual([{ seat: target.seat, amount: 10 }]);
+    expect(result).toMatchObject({
+      seats: [],
+      tournament: { result: { winner: null }, nextLevelInMs: null },
+    });
+  } finally {
+    await Promise.all([host.leave(), first.leave(), second.leave()]);
+  }
+});
+
+it('advances multiple elapsed levels and saturates blinds at the chip cap', () => {
+  const tournament = new Tournament({ smallBlind: 3, bigBlind: 7 }, 60_000, 40, 0);
+  expect(tournament.advanceBetweenHands(180_000)).toEqual({ smallBlind: 24, bigBlind: 40 });
+  expect(tournament.view(180_000)).toMatchObject({ level: 4, nextLevelInMs: 60_000 });
+  expect(tournament.advanceBetweenHands(3_600_000)).toEqual({ smallBlind: 40, bigBlind: 40 });
+  expect(tournament.view(3_600_000)).toMatchObject({ level: 5, nextLevelInMs: null });
 });

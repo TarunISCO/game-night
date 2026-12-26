@@ -11,6 +11,7 @@ export interface PokerRoomSettings {
   smallBlind: number;
   bigBlind: number;
   turnSeconds: number;
+  blindLevelMinutes: number | null;
 }
 
 export interface PokerCardAnimation {
@@ -25,6 +26,12 @@ export interface PokerChipMotion {
   elapsedMs: number;
   wagers: readonly ChipAward[];
   collected: readonly ChipAward[];
+}
+
+export interface PokerTournamentView {
+  level: number;
+  nextLevelInMs: number | null;
+  result: { winner: { seat: number; nickname: string } | null } | null;
 }
 
 export interface PokerRoomView {
@@ -43,6 +50,7 @@ export interface PokerRoomView {
   handNumber: number;
   turn: number;
   paused: boolean;
+  tournament: PokerTournamentView | null;
   animation: PokerCardAnimation | null;
   chipMotion: PokerChipMotion | null;
   turnDeadline: number | null;
@@ -62,5 +70,8 @@ export interface PokerRoomListing {
   roomId: string;
   clients: number;
   locked: boolean;
-  metadata?: Pick<PokerRoomSettings, 'name' | 'buyIn' | 'limit'> & { passwordRequired: boolean };
+  metadata?: Pick<PokerRoomSettings, 'name' | 'buyIn' | 'limit'> & {
+    passwordRequired: boolean;
+    tournament: boolean;
+  };
 }

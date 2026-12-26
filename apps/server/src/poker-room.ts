@@ -15,6 +15,7 @@ import {
   type PokerRoomView,
 } from '@game-night/game-poker';
 import { z } from 'zod';
+import { Tournament } from './tournament.js';
 
 const RECONNECT_SECONDS = 60;
 const RESULTS_MS = 8_000;
@@ -52,9 +53,13 @@ const roomOptions = z
     smallBlind: chips,
     bigBlind: chips,
     turnSeconds: z.int().min(1).max(2_147_483).default(20),
+    blindLevelMinutes: z.int().min(1).max(1440).nullable().default(null),
   })
   .refine(({ smallBlind, bigBlind, buyIn }) => smallBlind <= bigBlind && bigBlind <= buyIn, {
     message: 'Blinds must be in order and no greater than the buy-in',
+  })
+  .refine(({ blindLevelMinutes, rebuys }) => blindLevelMinutes === null || !rebuys, {
+    message: 'Tournaments do not allow rebuys',
   });
 const joinOptions = z.object({
   nickname: z.string().trim().min(1).max(24),
@@ -107,6 +112,7 @@ export class PokerRoom extends Room {
   private handNumber = 0;
   private turn = 0;
   private paused = false;
+  private tournament: Tournament | null = null;
   private animation: (Omit<PokerCardAnimation, 'elapsedMs'> & { startedAt: number }) | null = null;
   private chipMotion: (Omit<PokerChipMotion, 'elapsedMs'> & { startedAt: number }) | null = null;
   private turnDeadline: number | null = null;
@@ -130,10 +136,12 @@ export class PokerRoom extends Room {
         limit: settings.limit,
         buyIn: settings.buyIn,
         passwordRequired: this.passwordProof !== undefined,
+        tournament: settings.blindLevelMinutes !== null,
       },
     });
     this.onMessage('get-view', (client) => this.sendView(client));
     this.onMessage('sit', (client, payload: unknown) => {
+      if (this.tournament) return this.reject(client, 'Tournament seats are locked');
       const seat = seatPayload.safeParse(payload);
       const member = this.members.get(client.sessionId);
       if (!seat.success || !member || member.seat !== null) {
@@ -163,7 +171,9 @@ export class PokerRoom extends Room {
       }
       const update = pausePayload.safeParse(payload);
       if (!update.success) return this.reject(client, 'Invalid pause setting');
+      if (this.tournament?.result) return this.reject(client, 'The tournament is over');
       this.paused = update.data.paused;
+      this.tournament?.setPaused(this.paused, performance.now());
       if (!this.paused) this.dealIfReady();
       this.publish();
     });
@@ -197,6 +207,7 @@ export class PokerRoom extends Room {
         this.pendingKicks.add(id);
       } else {
         this.removePlayer(id);
+        this.finishTournamentIfReady();
       }
       this.publish();
     });
@@ -300,7 +311,10 @@ export class PokerRoom extends Room {
     this.pendingKicks.delete(client.sessionId);
     this.releaseHost(client.sessionId);
     const ownsLiveHand = this.hand?.street !== 'complete' && this.handSeat(client) !== undefined;
-    if (!ownsLiveHand) this.members.delete(client.sessionId);
+    if (!ownsLiveHand) {
+      this.members.delete(client.sessionId);
+      this.finishTournamentIfReady();
+    }
     if (
       ownsLiveHand &&
       this.hand &&
@@ -356,27 +370,33 @@ export class PokerRoom extends Room {
   }
 
   private dealIfReady(hostStarting = false): boolean {
-    if (this.paused || this.animation) return false;
+    if (this.paused || this.animation || this.tournament?.result) return false;
     if (
       !hostStarting &&
       (!this.hand || this.hand.street !== 'complete' || this.inResultsWindow())
     ) {
       return false;
     }
-    const players = [...this.members]
-      .flatMap(([id, p]) =>
-        p.connected && !p.departed && p.seat !== null && p.stack > 0
-          ? [{ id, seat: p.seat, stack: p.stack, nickname: p.nickname }]
-          : [],
-      )
-      .sort((a, b) => a.seat - b.seat);
+    const entrants = this.fundedEntrants();
+    const players = entrants.filter((p) => p.connected).sort((a, b) => a.seat - b.seat);
     if (players.length < 2) return false;
     const previousButton = this.hand?.dealerSeat;
     const dealer =
       previousButton === undefined
         ? players[randomInt(players.length)]!
         : (players.find((p) => p.seat > previousButton) ?? players[0]!);
-    const { smallBlind, bigBlind, limit } = this.settings;
+    const now = performance.now();
+    const { blindLevelMinutes, limit } = this.settings;
+    if (!this.tournament && blindLevelMinutes !== null) {
+      const chipsInPlay = entrants.reduce((total, member) => total + member.stack, 0);
+      // Fixed Limit doubles the big blind again for turn and river bets.
+      const blindCap =
+        limit === 'fixed-limit'
+          ? Math.min(chipsInPlay, Math.floor(Number.MAX_SAFE_INTEGER / 2))
+          : chipsInPlay;
+      this.tournament = new Tournament(this.settings, blindLevelMinutes * 60_000, blindCap, now);
+    }
+    const { smallBlind, bigBlind } = this.tournament?.advanceBetweenHands(now) ?? this.settings;
     this.hand = holdemEngine.setup({
       players,
       dealerSeat: dealer.seat,
@@ -393,6 +413,23 @@ export class PokerRoom extends Room {
     this.results = null;
     this.schedule(null);
     return true;
+  }
+
+  private fundedEntrants() {
+    return [...this.members].flatMap(([id, { seat, stack, nickname, connected, departed }]) =>
+      !departed && seat !== null && stack > 0 ? [{ id, seat, stack, nickname, connected }] : [],
+    );
+  }
+
+  private finishTournamentIfReady() {
+    if (!this.tournament || this.tournament.result || this.hand?.street !== 'complete') return;
+    const entrants = this.fundedEntrants();
+    if (entrants.length > 1) return;
+    const last = entrants[0];
+    this.tournament.finish(
+      { winner: last ? { seat: last.seat, nickname: last.nickname } : null },
+      performance.now(),
+    );
   }
 
   private inResultsWindow(): boolean {
@@ -476,6 +513,7 @@ export class PokerRoom extends Room {
         else if (member) member.stack = stack;
       }
       for (const id of this.pendingKicks) this.removePlayer(id);
+      this.finishTournamentIfReady();
     } else {
       this.turn++;
     }
@@ -525,7 +563,7 @@ export class PokerRoom extends Room {
     const animation = this.animation;
     const chipMotion = this.chipMotion;
     const snapshot: PokerRoomView = {
-      table: this.settings,
+      table: this.tournament ? { ...this.settings, ...this.tournament.blinds } : this.settings,
       isHost: this.host === client.sessionId,
       yourSeat: member.seat,
       canRebuy: this.canRebuy(member),
@@ -549,6 +587,7 @@ export class PokerRoom extends Room {
       handNumber: this.handNumber,
       turn: this.turn,
       paused: this.paused,
+      tournament: this.tournament?.view(performance.now()) ?? null,
       animation: animation && {
         elapsedMs: performance.now() - animation.startedAt,
         dealMs: animation.dealMs,

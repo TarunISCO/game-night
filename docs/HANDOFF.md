@@ -1,6 +1,6 @@
 # Handoff — game-night
 
-_Last updated: 2026-12-27 (table passwords)._ Read this first, then [PLAN.md](./PLAN.md).
+_Last updated: 2026-12-27 (single-table tournaments)._ Read this first, then [PLAN.md](./PLAN.md).
 
 ## 1. Where we are
 
@@ -9,7 +9,7 @@ _Last updated: 2026-12-27 (table passwords)._ Read this first, then [PLAN.md](./
 | Day 1 — repo, monorepo tooling, CI, GitHub | ✅ Done                                  |
 | Day 1–2 — renderer comparison              | ✅ 3D chosen and promoted                |
 | Day 2–4 — poker rules engine               | ✅ NL/PL/FL, settlement, and showdown    |
-| Day 4–6 — multiplayer server               | Core rooms tested; host controls pending |
+| Day 4–6 — multiplayer server               | Rooms, host controls, and tournaments    |
 | Day 6–9 — browser table                    | Lobby, live controls, and 3D state wired |
 | Later milestones                           | Not started                              |
 
@@ -57,7 +57,9 @@ The host can remove another seated player. Removal is queued if the player is in
 
 Public and invite-only tables can have an optional password set at creation. All new joins, including spectators, must supply it; reconnect uses the reserved seat token instead. Room auth checks a salted password hash. The lobby advertises only `passwordRequired`, and invites do not contain passwords.
 
-The Colyseus room names are `lobby` and `poker`. For development, use the [README](../README.md) server commands. Create `poker` with `name`, `nickname`, a client-generated 16-byte hex `creatorToken`, `inviteOnly`, `limit`, `buyIn`, `smallBlind`, `bigBlind`, and optional `password`, `turnSeconds`, and `rebuys`. Join by room ID with `nickname` and `password` if required; invite-only rooms are not listed. Request a snapshot with `get-view`, and listen for `view` and `room-error`. Commands: `sit` (`seat`), `start`, `set-pause` (`paused`), `kick` (`seat`, `seatedOrder` from the snapshot), `act` (`handNumber`, `turn`, `action`), `show-cards` (`handNumber`), and `rebuy`. Keep creator and reconnect tokens private.
+Single-table tournaments lock seating at the first deal with no rebuys. Busted players stay at the table as spectators. Blinds double between hands based on elapsed time, up to the starting chip total or the lower Fixed-Limit numeric cap. Only host pause freezes the blind clock. A reserved seat stays eligible, but two funded connected players can deal without it. Permanent departures and removals retire the remaining stack after any current hand settles. The last funded entrant wins, or the event ends without a winner if nobody is funded at a hand boundary.
+
+The Colyseus room names are `lobby` and `poker`. For development, use the [README](../README.md) server commands. Create `poker` with `name`, `nickname`, a client-generated 16-byte hex `creatorToken`, `inviteOnly`, `limit`, `buyIn`, `smallBlind`, `bigBlind`, and optional `password`, `turnSeconds`, and `rebuys`. For a tournament, set `blindLevelMinutes` to a whole number from 1 to 1440 and omit rebuys. The `tournament` snapshot is populated from the first deal; it reports the current level, the remaining time until a level is due, and the result when finished. Join by room ID with `nickname` and `password` if required; invite-only rooms are not listed. Request a snapshot with `get-view`, and listen for `view` and `room-error`. Commands: `sit` (`seat`), `start`, `set-pause` (`paused`), `kick` (`seat`, `seatedOrder` from the snapshot), `act` (`handNumber`, `turn`, `action`), `show-cards` (`handNumber`), and `rebuy`. Keep creator and reconnect tokens private.
 
 ## 3. Pending decisions (ask the owner — do not assume)
 
@@ -65,12 +67,12 @@ The Colyseus room names are `lobby` and `poker`. For development, use the [READM
 2. **License** for the public repo (none chosen yet → currently "all rights reserved" by default).
 3. Hosting provider (at deploy time), second game, achievements/cosmetics (v1.1).
 
-## 4. Next step — Host controls and live animation (PLAN Day 4–9)
+## 4. Next step — Complete poker v1 play controls
 
-- Complete remaining room controls, including tournament blind increases.
+- Add pre-actions, best-five showdown highlighting, and recent hand history.
 - Finish the poker v1 gameplay, social, and bot features in [PLAN.md](./PLAN.md) and verify on desktop first. Keep existing mobile support; defer mobile-specific polish.
 
-Formatting, lint, typecheck, all 41 tests, and the production build passed. Desktop browser checks covered betting, pot collection, deal/reveal timing, payout motion, and joining a password-protected table. The scripted demo remains separate. The app has not been deployed.
+Formatting, lint, typecheck, all 49 tests, and the production build passed. The desktop browser check covered tournament creation, invite seating, pausing the blind clock, a heads-up elimination, and a late spectator joining with seats locked. The scripted demo remains separate. The app has not been deployed.
 
 ## 5. Environment & gotchas
 

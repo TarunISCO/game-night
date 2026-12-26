@@ -31,4 +31,5 @@ export type {
   PokerRoomListing,
   PokerRoomSettings,
   PokerRoomView,
+  PokerTournamentView,
 } from './room-protocol.js';

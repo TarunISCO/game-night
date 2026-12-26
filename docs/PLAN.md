@@ -85,7 +85,9 @@ Tooling: TypeScript strict, ESLint + Prettier, Vitest (rules), Playwright (E2E m
 - Host pause stops new deals; the current hand, turn timer, and results window continue normally.
 - In rooms with rebuys enabled, only players with zero chips may rebuy between hands, back to the room's buy-in. No top-ups.
 - The host can remove another seated player. A player in the current hand keeps playing and is included in settlement, then is removed before the next deal. Players outside the current hand are removed immediately. Removal revokes the seat reservation.
-- Host settings: betting structure (NL/PL/FL), blinds, buy-in min/max, rebuys on/off, tournament mode (blind level up every N minutes), turn timer (default 20s), pause/resume, kick.
+- Host settings: betting structure (NL/PL/FL), blinds, buy-in, casual rebuys on/off, single-table tournament, turn timer (default 20s), pause/resume, kick.
+- Tournaments lock entry at the first deal. Eliminated players may spectate; no rebuys. Blinds double every host-selected interval (whole minutes), with changes applied only to new hands. Host pause freezes the blind clock; waiting for connected players does not. Blinds stop increasing at the starting chip total or the lower Fixed-Limit numeric cap.
+- Reserved seats stay eligible until they return or expire. Connected players can still deal if at least two are funded. Permanent departures and removals retire the player's remaining chips after settlement if they are in a hand. At a hand boundary, the last funded entrant wins; if none remain, the tournament ends without a winner.
 - Gameplay: dealer button, SB/BB, preflop/flop/turn/river, fold/check/call/bet/raise/all-in, min-raise rules, **side pots**, split pots, showdown with best-5 highlight, muck/show option.
 - Showdown: reveal all live hands if a live player is all-in when contested betting ends. Otherwise reveal pot winners and let other live players choose whether to show. Folded hands and the deck stay private.
 - Split each pot separately. Award leftover chips one each to tied winners clockwise from the dealer's left, and return uncalled chips separately.
