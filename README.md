@@ -24,9 +24,11 @@ pnpm --filter @game-night/server start
 
 In another terminal, run `pnpm dev`. Open `http://localhost:5173`, choose a nickname, and create a table. Open the invite link in another browser tab or on a phone using Vite's Network URL. Take two seats, then select **Start first hand** on the host tab.
 
+The host can set an optional table password at creation for public or invite-only tables. Share it separately from the invite link. Players resuming a reserved seat do not need to enter it again.
+
 The host can remove another seated player. **Remove after hand** lets that player finish the current hand, then closes their connection and frees their seat.
 
-The server listens on `127.0.0.1:2567` by default (`HOST` and `PORT` override this). The local Vite proxy forwards matchmaking and WebSocket traffic to that address. To deploy separately, set `VITE_GAME_SERVER_URL` at web build time or serve the server behind the same-origin `/poker-server` prefix.
+The server listens on `127.0.0.1:2567` by default (`HOST` and `PORT` override this). The local Vite proxy forwards matchmaking and WebSocket traffic to that address. To deploy separately, set `VITE_GAME_SERVER_URL` at web build time or serve the server behind the same-origin `/poker-server` prefix. Use HTTPS and secure WebSockets for non-local deployment so credentials are protected in transit.
 
 The **3D demo** link opens the scripted table without needing the server.
 

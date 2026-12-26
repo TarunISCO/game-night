@@ -62,5 +62,5 @@ export interface PokerRoomListing {
   roomId: string;
   clients: number;
   locked: boolean;
-  metadata?: Pick<PokerRoomSettings, 'name' | 'buyIn' | 'limit'>;
+  metadata?: Pick<PokerRoomSettings, 'name' | 'buyIn' | 'limit'> & { passwordRequired: boolean };
 }

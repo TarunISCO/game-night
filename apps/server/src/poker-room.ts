@@ -1,6 +1,6 @@
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import { CloseCode, Room, ServerError, type Client } from '@colyseus/core';
+import { CloseCode, ErrorCode, Room, ServerError, type Client } from '@colyseus/core';
 import { shuffleForServer } from '@game-night/engine-core/server';
 import {
   createHoldemDeck,
@@ -23,6 +23,18 @@ const BOARD_MS = 600;
 const RUNOUT_MS = 1_000;
 const SHOWDOWN_MS = 400;
 const MAX_SEATS = 8;
+const derivePassword = (password: string, salt: Buffer) =>
+  new Promise<Buffer>((resolve, reject) => {
+    scrypt(password, salt, 32, (error, hash) => {
+      if (error) reject(error);
+      else resolve(hash);
+    });
+  });
+const passwordOption = z
+  .string()
+  .max(128)
+  .refine((password) => password.trim().length > 0, 'A table password cannot be blank')
+  .optional();
 const chips = z
   .int()
   .positive()
@@ -32,6 +44,7 @@ const roomOptions = z
   .object({
     name: z.string().trim().min(1).max(48),
     creatorToken: creatorProof,
+    password: passwordOption,
     inviteOnly: z.boolean(),
     limit: z.enum(['no-limit', 'pot-limit', 'fixed-limit']),
     buyIn: chips,
@@ -47,6 +60,7 @@ const joinOptions = z.object({
   nickname: z.string().trim().min(1).max(24),
   creatorToken: creatorProof.optional(),
 });
+const joinPasswordOption = z.object({ password: passwordOption });
 const seatPayload = z.object({
   seat: z
     .int()
@@ -82,6 +96,7 @@ export class PokerRoom extends Room {
   maxMessagesPerSecond = 20;
   private settings!: PokerRoomSettings;
   private creatorToken: string | undefined;
+  private passwordProof?: { salt: Buffer; hash: Buffer };
   private host: string | undefined;
   private seatingOrder = 0;
   private readonly members = new Map<string, Member>();
@@ -101,12 +116,21 @@ export class PokerRoom extends Room {
   async onCreate(options: unknown) {
     const parsed = roomOptions.safeParse(options);
     if (!parsed.success) throw new ServerError(400, parsed.error.issues[0]!.message);
-    const { creatorToken, ...settings } = parsed.data;
+    const { creatorToken, password, ...settings } = parsed.data;
     this.creatorToken = creatorToken;
     this.settings = settings;
+    if (password !== undefined) {
+      const salt = randomBytes(16);
+      this.passwordProof = { salt, hash: await derivePassword(password, salt) };
+    }
     await this.setMatchmaking({
       private: settings.inviteOnly,
-      metadata: { name: settings.name, limit: settings.limit, buyIn: settings.buyIn },
+      metadata: {
+        name: settings.name,
+        limit: settings.limit,
+        buyIn: settings.buyIn,
+        passwordRequired: this.passwordProof !== undefined,
+      },
     });
     this.onMessage('get-view', (client) => this.sendView(client));
     this.onMessage('sit', (client, payload: unknown) => {
@@ -214,6 +238,22 @@ export class PokerRoom extends Room {
       }
       this.publish();
     });
+  }
+
+  async onAuth(_client: Client, options: unknown) {
+    const proof = this.passwordProof;
+    if (!proof) return true;
+    const parsed = joinPasswordOption.safeParse(options);
+    if (!parsed.success) throw new ServerError(ErrorCode.AUTH_FAILED, 'Invalid table password');
+    const { password } = parsed.data;
+    if (password === undefined) {
+      throw new ServerError(ErrorCode.AUTH_FAILED, 'This table requires a password');
+    }
+    const hash = await derivePassword(password, proof.salt);
+    if (!timingSafeEqual(hash, proof.hash)) {
+      throw new ServerError(ErrorCode.AUTH_FAILED, 'Incorrect table password');
+    }
+    return true;
   }
 
   onJoin(client: Client, options: unknown) {

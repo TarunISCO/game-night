@@ -100,6 +100,53 @@ it('lists public tables but never advertises invite-only tables or creator token
   }
 });
 
+it.each([false, true])(
+  'requires a table password for new joins (invite only: %s)',
+  async (inviteOnly) => {
+    const password = randomBytes(16).toString('hex');
+    const host = observe(await client.create('poker', { ...options(20), inviteOnly, password }));
+    const lobby = await client.joinOrCreate('lobby', { filter: { name: 'poker' } });
+    let guest: Room | undefined;
+    let returning: Room | undefined;
+    try {
+      const listing = message<{ roomId: string; metadata?: object }[]>(lobby, 'rooms');
+      lobby.send('filter', { name: 'poker' });
+      const publicTable = (await listing).find(({ roomId }) => roomId === host.roomId);
+      if (inviteOnly) {
+        expect(publicTable).toBeUndefined();
+      } else {
+        expect(publicTable?.metadata).toMatchObject({ passwordRequired: true });
+        expect(JSON.stringify(publicTable)).not.toContain(password);
+      }
+      const hostView = await view(host);
+      expect(hostView.isHost).toBe(true);
+      expect(JSON.stringify(hostView)).not.toContain(password);
+
+      await expect(client.joinById(host.roomId, { nickname: 'Guest' })).rejects.toMatchObject({
+        code: ErrorCode.AUTH_FAILED,
+        message: 'This table requires a password',
+      });
+      await expect(
+        client.joinById(host.roomId, { nickname: 'Guest', password: `wrong-${password}` }),
+      ).rejects.toMatchObject({ code: ErrorCode.AUTH_FAILED, message: 'Incorrect table password' });
+
+      guest = observe(await client.joinById(host.roomId, { nickname: 'Guest', password }));
+      await sit(guest, 4);
+      const reserved = message<PokerRoomView>(host, 'view', (v) =>
+        v.seats.some(({ seat, connected }) => seat === 4 && !connected),
+      );
+      const token = guest.reconnectionToken;
+      guest.reconnection.enabled = false;
+      guest.connection.close();
+      await reserved;
+      returning = observe(await client.reconnect(token));
+      expect(await view(returning)).toMatchObject({ yourSeat: 4, isHost: false });
+    } finally {
+      await Promise.all([host.leave(), lobby.leave(), returning?.leave() ?? guest?.leave()]);
+    }
+  },
+);
+
 it('runs a private hand with per-client cards, reconnects, and deals again after results', async () => {
   const setup = options(20);
   const host = observe(await client.create('poker', setup));

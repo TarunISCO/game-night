@@ -1,5 +1,5 @@
 import type { BettingLimit, PokerRoomSettings } from '@game-night/game-poker';
-import { lazy, Suspense, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useRef, useState, type FormEvent } from 'react';
 import { limits } from './labels';
 import { tokenKey, useLobby, usePoker } from './usePoker';
 
@@ -16,20 +16,22 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
     usePoker();
   const [nickname, setNickname] = useState('');
   const [enteredCode, setEnteredCode] = useState<string | null>(null);
+  const joinPassword = useRef<HTMLInputElement>(null);
   const [retry, setRetry] = useState(0);
   const { rooms, status } = useLobby(sdk, !roomId, retry);
   const roomCode = enteredCode ?? invite ?? '';
   const reconnect = invite ? sessionStorage.getItem(tokenKey(invite)) : null;
 
-  function join(id: string) {
+  function join(id: string, password?: string) {
     const code = id.trim();
-    if (code && nickname.trim()) void connect(() => sdk.joinById(code, { nickname }));
+    if (code && nickname.trim()) void connect(() => sdk.joinById(code, { nickname, password }));
   }
 
   function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const limit = String(fields.get('limit'));
+    const password = String(fields.get('password')) || undefined;
     void connect(() => {
       if (!isLimit(limit)) throw new Error('Invalid betting structure');
       const settings: PokerRoomSettings = {
@@ -42,7 +44,12 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
         bigBlind: Number(fields.get('bigBlind')),
         turnSeconds: Number(fields.get('turnSeconds')),
       };
-      return sdk.create('poker', { ...settings, nickname, creatorToken: newCreatorToken() });
+      return sdk.create('poker', {
+        ...settings,
+        nickname,
+        password,
+        creatorToken: newCreatorToken(),
+      });
     });
   }
 
@@ -140,6 +147,15 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
                 <label className="check-choice">
                   <input type="checkbox" name="inviteOnly" defaultChecked /> Invite only
                 </label>
+                <label>
+                  Table password (optional)
+                  <input
+                    name="password"
+                    type="password"
+                    autoComplete="new-password"
+                    maxLength={128}
+                  />
+                </label>
                 <label className="check-choice">
                   <input type="checkbox" name="rebuys" /> Allow rebuys at zero chips
                 </label>
@@ -153,17 +169,24 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
-                  join(roomCode);
+                  join(roomCode, joinPassword.current?.value || undefined);
                 }}
               >
                 <label>
                   Room code
                   <input
                     value={roomCode}
-                    onChange={(event) => setEnteredCode(event.target.value)}
+                    onChange={(event) => {
+                      setEnteredCode(event.target.value);
+                      if (joinPassword.current) joinPassword.current.value = '';
+                    }}
                     autoComplete="off"
                     required
                   />
+                </label>
+                <label>
+                  Table password (if required)
+                  <input ref={joinPassword} type="password" autoComplete="off" maxLength={128} />
                 </label>
                 <button className="btn" disabled={busy || !nickname.trim()}>
                   Join by code
@@ -190,14 +213,25 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
                             ? `${limits[room.metadata.limit]} · ${room.metadata.buyIn} chips · `
                             : ''}
                           {room.clients} online
+                          {room.metadata?.passwordRequired ? ' · Password required' : ''}
                         </p>
                       </div>
                       <button
                         className="btn secondary"
                         disabled={busy || room.locked || !nickname.trim()}
-                        onClick={() => join(room.roomId)}
+                        onClick={() => {
+                          if (!room.metadata?.passwordRequired) {
+                            join(room.roomId);
+                            return;
+                          }
+                          setEnteredCode(room.roomId);
+                          if (joinPassword.current) {
+                            joinPassword.current.value = '';
+                            joinPassword.current.focus();
+                          }
+                        }}
                       >
-                        Join
+                        {room.metadata?.passwordRequired ? 'Enter password' : 'Join'}
                       </button>
                     </li>
                   ))}

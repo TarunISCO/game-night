@@ -1,6 +1,6 @@
 # Handoff — game-night
 
-_Last updated: 2026-12-27 (live wagers and pot collection)._ Read this first, then [PLAN.md](./PLAN.md).
+_Last updated: 2026-12-27 (table passwords)._ Read this first, then [PLAN.md](./PLAN.md).
 
 ## 1. Where we are
 
@@ -55,7 +55,9 @@ If the host enables rebuys when creating a room, seated players at zero chips ma
 
 The host can remove another seated player. Removal is queued if the player is in the current hand; they can still act and are included in settlement. The server frees the seat as soon as the hand settles, without waiting for the results window. Players outside the current hand are removed immediately. Removal invalidates the old reconnect reservation, not the invite link.
 
-The Colyseus room names are `lobby` and `poker`. For development, use the [README](../README.md) server commands. Create `poker` with `name`, `nickname`, a client-generated 16-byte hex `creatorToken`, `inviteOnly`, `limit`, `buyIn`, `smallBlind`, `bigBlind`, and optional `turnSeconds` and `rebuys`. Join by room ID with `nickname`; invite-only rooms are not listed. Request a snapshot with `get-view`, and listen for `view` and `room-error`. Commands: `sit` (`seat`), `start`, `set-pause` (`paused`), `kick` (`seat`, `seatedOrder` from the snapshot), `act` (`handNumber`, `turn`, `action`), `show-cards` (`handNumber`), and `rebuy`. Keep creator and reconnect tokens private.
+Public and invite-only tables can have an optional password set at creation. All new joins, including spectators, must supply it; reconnect uses the reserved seat token instead. Room auth checks a salted password hash. The lobby advertises only `passwordRequired`, and invites do not contain passwords.
+
+The Colyseus room names are `lobby` and `poker`. For development, use the [README](../README.md) server commands. Create `poker` with `name`, `nickname`, a client-generated 16-byte hex `creatorToken`, `inviteOnly`, `limit`, `buyIn`, `smallBlind`, `bigBlind`, and optional `password`, `turnSeconds`, and `rebuys`. Join by room ID with `nickname` and `password` if required; invite-only rooms are not listed. Request a snapshot with `get-view`, and listen for `view` and `room-error`. Commands: `sit` (`seat`), `start`, `set-pause` (`paused`), `kick` (`seat`, `seatedOrder` from the snapshot), `act` (`handNumber`, `turn`, `action`), `show-cards` (`handNumber`), and `rebuy`. Keep creator and reconnect tokens private.
 
 ## 3. Pending decisions (ask the owner — do not assume)
 
@@ -65,10 +67,10 @@ The Colyseus room names are `lobby` and `poker`. For development, use the [READM
 
 ## 4. Next step — Host controls and live animation (PLAN Day 4–9)
 
-- Complete remaining room controls. Invite-only rooms currently hide the listing but do not require a password.
+- Complete remaining room controls, including tournament blind increases.
 - Finish the poker v1 gameplay, social, and bot features in [PLAN.md](./PLAN.md) and verify on desktop first. Keep existing mobile support; defer mobile-specific polish.
 
-Formatting, lint, typecheck, all 39 tests, and the production build passed. Desktop browser checks covered betting, pot collection, deal and reveal timing, and payout motion. The scripted demo remains separate. The app has not been deployed.
+Formatting, lint, typecheck, all 41 tests, and the production build passed. Desktop browser checks covered betting, pot collection, deal/reveal timing, payout motion, and joining a password-protected table. The scripted demo remains separate. The app has not been deployed.
 
 ## 5. Environment & gotchas
 
