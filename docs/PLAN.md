@@ -7,7 +7,7 @@ Repo / working title: **game-night** (final brand name still TBD).
 | Area              | Decision                                                                                                                                                                                  |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Audience          | Friends first (private invite rooms), public later                                                                                                                                        |
-| Devices           | Responsive: desktop + mobile browsers                                                                                                                                                     |
+| Devices           | Desktop first for poker v1; retain basic mobile browser support without prioritizing phone-specific polish                                                                                |
 | Money             | Play chips only — never real money                                                                                                                                                        |
 | First game        | Texas Hold'em                                                                                                                                                                             |
 | Long-term catalog | Teen Patti, Rummy, UNO-style, Blackjack, Ludo, Chess, Checkers, Snakes & Ladders, Monopoly-style, Scrabble-style, Connect Four, Pictionary, social deduction (Mafia, Secret-Hitler-style) |
@@ -101,6 +101,7 @@ Tooling: TypeScript strict, ESLint + Prettier, Vitest (rules), Playwright (E2E m
 - Renderer comparison complete: the owner chose full 3D (React Three Fiber, felt material, real-time lights) over the 2.5D PixiJS prototype.
 - Open the multiplayer lobby by default and keep the scripted 3D demo on a separate route.
 - In multiplayer, open betting and start the full turn clock after a short, server-timed deal or board reveal. Actions on the same street do not wait. Keep the full results window after an all-in runout or showdown reveal.
+- Animate wagers from seats and collect chips into the pot alongside existing transitions, without adding a wait.
 - Animate payout chips during the results window without extending it.
 - Design system: dark premium palette, felt color themes, typography, motion durations, sound set.
 - AI art pipeline: generate → you review → optimize (WebP/KTX2) → record source/license in `assets/LICENSES.md`.

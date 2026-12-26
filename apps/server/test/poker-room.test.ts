@@ -150,6 +150,7 @@ it('runs a private hand with per-client cards, reconnects, and deals again after
     acting.send('act', { handNumber: 1, turn: first.turn, action: { type: 'fold' } });
     const result = await results;
     expect(result.hand).toMatchObject({ street: 'complete', board: [], showdown: [] });
+    expect(result.chipMotion?.collected.map(({ amount }) => amount)).toEqual([5, 5]);
     expect(result.resultsUntil).toBeGreaterThan(Date.now());
     expect(result.resultsElapsedMs).toBeLessThan(300);
     const refreshedResult = await view(spectator);
@@ -221,6 +222,7 @@ it('opens a full turn after dealing and revealing cards, but not after every act
     const checked = await sameStreet;
     expect(checked).toMatchObject({
       animation: null,
+      chipMotion: { wagers: [{ seat: deal.hand?.actingSeat, amount: 5 }], collected: [] },
       turnDeadline: expect.any(Number),
       hand: { street: 'preflop' },
     });
@@ -236,6 +238,10 @@ it('opens a full turn after dealing and revealing cards, but not after every act
     });
     expect(revealing.animation?.boardMs).toBeGreaterThan(0);
     expect(revealing.hand?.board).toHaveLength(3);
+    expect(revealing.chipMotion).toMatchObject({
+      wagers: [],
+      collected: [{ amount: 10 }, { amount: 10 }],
+    });
     const flopTurn = await readyTurn(bigBlind);
     expect(
       performance.now() - flopReceivedAt + revealing.animation!.elapsedMs,
@@ -245,6 +251,24 @@ it('opens a full turn after dealing and revealing cards, but not after every act
       animation: null,
       turn: revealing.turn,
       hand: { street: 'flop', legalActions: expect.arrayContaining([{ type: 'check' }]) },
+    });
+
+    const bet = message<PokerRoomView>(button, 'view', (v) => v.turn > flopTurn.turn);
+    bigBlind.send('act', {
+      handNumber: 1,
+      turn: flopTurn.turn,
+      action: { type: 'raise-to', amount: 10 },
+    });
+    const facingBet = await bet;
+    const turn = message<PokerRoomView>(bigBlind, 'view', (v) => v.hand?.street === 'turn');
+    button.send('act', { handNumber: 1, turn: facingBet.turn, action: { type: 'call' } });
+    expect(await turn).toMatchObject({
+      chipMotion: {
+        wagers: [{ seat: deal.hand?.actingSeat, amount: 10 }],
+        collected: [{ amount: 10 }, { amount: 10 }],
+      },
+      hand: { pot: 40 },
+      turnDeadline: null,
     });
   } finally {
     await Promise.all([host.leave(), guest.leave()]);

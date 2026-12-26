@@ -1,4 +1,5 @@
 import type { BettingLimit, HoldemAction } from './hand.js';
+import type { ChipAward } from './payouts.js';
 import type { HoldemView } from './view.js';
 
 export interface PokerRoomSettings {
@@ -20,6 +21,12 @@ export interface PokerCardAnimation {
   showdownMs: number;
 }
 
+export interface PokerChipMotion {
+  elapsedMs: number;
+  wagers: readonly ChipAward[];
+  collected: readonly ChipAward[];
+}
+
 export interface PokerRoomView {
   table: PokerRoomSettings;
   isHost: boolean;
@@ -37,6 +44,7 @@ export interface PokerRoomView {
   turn: number;
   paused: boolean;
   animation: PokerCardAnimation | null;
+  chipMotion: PokerChipMotion | null;
   turnDeadline: number | null;
   resultsUntil: number | null;
   resultsElapsedMs: number | null;

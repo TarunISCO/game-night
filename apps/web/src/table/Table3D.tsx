@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import type { PokerCardAnimation } from '@game-night/game-poker';
+import type { PokerCardAnimation, PokerChipMotion } from '@game-night/game-poker';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
@@ -476,9 +476,12 @@ export interface LiveTableProps {
   dealer: number | null;
   active: number | null;
   animation: (PokerCardAnimation & { startedAt: number }) | null;
+  chipMotion: (Omit<PokerChipMotion, 'elapsedMs'> & { startedAt: number }) | null;
   payout: { startedAt: number; awards: readonly [index: number, amount: number][] } | null;
 }
 
+const WAGER_SECONDS = 0.15;
+const SWEEP_END = 0.38;
 const motionQuery = '(prefers-reduced-motion: reduce)';
 const prefersReducedMotion = () => window.matchMedia(motionQuery).matches;
 function subscribeToMotionPreference(change: () => void) {
@@ -538,6 +541,11 @@ function LiveScene({
   const reduceMotion = useSyncExternalStore(subscribeToMotionPreference, prefersReducedMotion);
   const animation = reduceMotion ? null : model.animation;
   const payout = reduceMotion ? null : model.payout;
+  const chipMotion = reduceMotion ? null : model.chipMotion;
+  const chipTime = chipMotion ? () => (performance.now() - chipMotion.startedAt) / 1000 : undefined;
+  const collected = chipMotion?.collected ?? [];
+  const sweepEndsAt = chipMotion && collected.length ? chipMotion.startedAt + SWEEP_END * 1000 : 0;
+  const payoutStartsAt = payout ? Math.max(payout.startedAt, sweepEndsAt) : 0;
   const time = animation ? () => (performance.now() - animation.startedAt) / 1000 : undefined;
   const deal = (animation?.dealMs ?? 0) / 1000;
   const board = (animation?.boardMs ?? 0) / 1000;
@@ -547,6 +555,12 @@ function LiveScene({
   const deck: V3 = [0, FELT_Y + 0.02, -d.rz * 0.6];
   const potZ = d.portrait ? 1.05 : 0.75;
   const potChips: V3 = [-0.45, FELT_Y, potZ];
+  const banked = model.pot - model.seats.reduce((total, seat) => total + seat.bet, 0);
+  const sweeping = collected.reduce((total, { amount }) => total + amount, 0);
+  const potBeforeSweep =
+    (payout && payoutStartsAt > payout.startedAt
+      ? payout.awards.reduce((total, [, amount]) => total + amount, 0)
+      : banked) - sweeping;
   const boardW = d.portrait ? 0.52 : 0.56;
   const anchors = new Map<string, Anchor>([['pot', { pos: [0.35, 0.2, potZ] }]]);
   for (const { index, bet } of model.seats) {
@@ -565,13 +579,55 @@ function LiveScene({
           <CardMesh w={0.42} />
         </group>
       )}
-      <group position={potChips}>
-        <ChipStack amount={model.pot} scale={1.2} />
-      </group>
+      {chipTime && collected.length ? (
+        <>
+          <Mover time={chipTime} showAt={0} hideAt={SWEEP_END} keys={[{ at: 0, p: potChips }]}>
+            <ChipStack amount={potBeforeSweep} scale={1.2} />
+          </Mover>
+          <Mover time={chipTime} showAt={SWEEP_END} keys={[{ at: 0, p: potChips }]}>
+            <ChipStack amount={banked} scale={1.2} />
+          </Mover>
+          {collected.map(({ seat, amount }) => {
+            const position = seatPos(d, seat);
+            const bet = lerp3(position, center, 0.5);
+            const wager = Math.min(
+              amount,
+              chipMotion?.wagers.find((p) => p.seat === seat)?.amount ?? 0,
+            );
+            const sweep = [
+              { at: WAGER_SECONDS, p: bet },
+              { at: SWEEP_END, p: potChips },
+            ];
+            return (
+              <group key={seat}>
+                {amount > wager && (
+                  <Mover time={chipTime} showAt={0} hideAt={SWEEP_END} keys={sweep}>
+                    <ChipStack amount={amount - wager} />
+                  </Mover>
+                )}
+                {wager > 0 && (
+                  <Mover
+                    time={chipTime}
+                    showAt={0}
+                    hideAt={SWEEP_END}
+                    keys={[{ at: 0, p: lerp3(position, center, 0.22) }, ...sweep]}
+                  >
+                    <ChipStack amount={wager} />
+                  </Mover>
+                )}
+              </group>
+            );
+          })}
+        </>
+      ) : (
+        <group position={potChips}>
+          <ChipStack amount={banked} scale={1.2} />
+        </group>
+      )}
       {payout?.awards.map(([index, amount]) => (
         <Mover
           key={index}
-          time={() => (performance.now() - payout.startedAt) / 1000}
+          time={() => (performance.now() - payoutStartsAt) / 1000}
           showAt={0}
           hideAt={1}
           keys={[
@@ -611,13 +667,41 @@ function LiveScene({
         const position = seatPos(d, seat.index);
         const [x, , z] = lerp3(position, center, seat.index === HERO ? 0.45 : 0.3);
         const angle = seatAngle(seat.index);
+        const bet = lerp3(position, center, 0.5);
+        const wager = chipMotion?.wagers.find((p) => p.seat === seat.index)?.amount ?? 0;
         return (
           <group key={seat.index}>
-            {seat.bet > 0 && (
-              <group position={lerp3(position, center, 0.5)}>
-                <ChipStack amount={seat.bet} />
-              </group>
-            )}
+            {seat.bet > 0 &&
+              (chipTime && wager > 0 && !collected.length ? (
+                <>
+                  <Mover
+                    time={chipTime}
+                    showAt={0}
+                    hideAt={WAGER_SECONDS}
+                    keys={[{ at: 0, p: bet }]}
+                  >
+                    <ChipStack amount={seat.bet - wager} />
+                  </Mover>
+                  <Mover
+                    time={chipTime}
+                    showAt={0}
+                    hideAt={WAGER_SECONDS}
+                    keys={[
+                      { at: 0, p: lerp3(position, center, 0.22) },
+                      { at: WAGER_SECONDS, p: bet },
+                    ]}
+                  >
+                    <ChipStack amount={wager} />
+                  </Mover>
+                  <Mover time={chipTime} showAt={WAGER_SECONDS} keys={[{ at: 0, p: bet }]}>
+                    <ChipStack amount={seat.bet} />
+                  </Mover>
+                </>
+              ) : (
+                <group position={bet}>
+                  <ChipStack amount={seat.bet} />
+                </group>
+              ))}
             {seat.hasCards &&
               ([0, 1] as const).map((k) => {
                 const card = seat.cards?.[k];

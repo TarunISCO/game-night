@@ -1,6 +1,6 @@
 # Handoff — game-night
 
-_Last updated: 2026-12-27 (live card and payout animations)._ Read this first, then [PLAN.md](./PLAN.md).
+_Last updated: 2026-12-27 (live wagers and pot collection)._ Read this first, then [PLAN.md](./PLAN.md).
 
 ## 1. Where we are
 
@@ -35,7 +35,7 @@ docs/PLAN.md                  Full end-to-end plan & all product decisions
 
 The owner chose full 3D after comparing the prototypes. The 2.5D prototype and its PixiJS/GSAP dependencies were removed.
 
-The demo retains its scripted animations. The multiplayer scene animates the initial deal, board reveals (including all-in runouts), and automatic showdown flips. Payout chips move from the pot to each winner during the existing results window; this does not delay settlement, show-cards, or the next deal. Snapshots include elapsed time so reconnecting clients do not replay animations from the start. The live table respects the system reduced-motion preference.
+The demo retains its scripted animations. The multiplayer scene animates the initial deal, board reveals (including all-in runouts), automatic showdown flips, bets, and pot collection. Wager and collection motion never add a delay to betting or results. Payout chips move from the pot to each winner during the existing results window. Snapshots include elapsed time so reconnecting clients do not replay animations from the start. The live table respects the system reduced-motion preference.
 
 `@game-night/game-poker` evaluates the best five out of five to seven cards, compares hand ranks without breaking ties by suit, and settles final per-seat commitments. `settlePots` takes clockwise seat numbers (0–7); folded chips count toward pots but folded seats cannot win. Uncalled chips are returned separately, and odd chips go to tied winners clockwise from the dealer's left.
 
@@ -65,10 +65,10 @@ The Colyseus room names are `lobby` and `poker`. For development, use the [READM
 
 ## 4. Next step — Host controls and live animation (PLAN Day 4–9)
 
-- Animate bets moving from seats to the table and chips collecting into the pot between streets.
 - Complete remaining room controls. Invite-only rooms currently hide the listing but do not require a password.
+- Finish the poker v1 gameplay, social, and bot features in [PLAN.md](./PLAN.md) and verify on desktop first. Keep existing mobile support; defer mobile-specific polish.
 
-Formatting, lint, typecheck, all 39 tests, and the production build passed for the live animations. Browser checks covered the deal, flop, all-in reveal, and payout motion during the full results countdown. The scripted demo still renders and can deal again. The app has not been deployed.
+Formatting, lint, typecheck, all 39 tests, and the production build passed. Desktop browser checks covered betting, pot collection, deal and reveal timing, and payout motion. The scripted demo remains separate. The app has not been deployed.
 
 ## 5. Environment & gotchas
 

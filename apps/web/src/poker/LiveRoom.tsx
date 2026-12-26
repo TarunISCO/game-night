@@ -29,7 +29,7 @@ export default function LiveRoom({
 }) {
   const { table, seats, yourSeat, hand, handNumber, turn, turnDeadline, resultsUntil, paused } =
     view;
-  const { animation, resultsElapsedMs } = view;
+  const { animation, chipMotion, resultsElapsedMs } = view;
   const summary = hand?.street === 'complete';
   const visibleBoard = hand?.board.slice(0, animation?.boardFrom) ?? [];
   const seated = seats.filter(({ connected, stack }) => connected && stack > 0).length;
@@ -55,6 +55,11 @@ export default function LiveRoom({
     dealer: hand ? relative(hand.dealerSeat) : null,
     active: hand?.actingSeat != null && !animation ? relative(hand.actingSeat) : null,
     animation: animation && { ...animation, startedAt: receivedAt - animation.elapsedMs },
+    chipMotion: chipMotion && {
+      startedAt: receivedAt - chipMotion.elapsedMs,
+      wagers: chipMotion.wagers.map(({ seat, amount }) => ({ seat: relative(seat), amount })),
+      collected: chipMotion.collected.map(({ seat, amount }) => ({ seat: relative(seat), amount })),
+    },
     payout:
       resultsElapsedMs === null
         ? null

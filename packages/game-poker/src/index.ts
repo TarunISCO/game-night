@@ -26,6 +26,7 @@ export {
 export { getHoldemView, type HoldemView } from './view.js';
 export type {
   PokerCardAnimation,
+  PokerChipMotion,
   PokerRoomAction,
   PokerRoomListing,
   PokerRoomSettings,

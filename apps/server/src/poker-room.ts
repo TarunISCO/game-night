@@ -6,9 +6,11 @@ import {
   createHoldemDeck,
   holdemEngine,
   showHoldemCards,
+  type ChipAward,
   type HoldemAction,
   type HoldemHand,
   type PokerCardAnimation,
+  type PokerChipMotion,
   type PokerRoomSettings,
   type PokerRoomView,
 } from '@game-night/game-poker';
@@ -91,6 +93,7 @@ export class PokerRoom extends Room {
   private turn = 0;
   private paused = false;
   private animation: (Omit<PokerCardAnimation, 'elapsedMs'> & { startedAt: number }) | null = null;
+  private chipMotion: (Omit<PokerChipMotion, 'elapsedMs'> & { startedAt: number }) | null = null;
   private turnDeadline: number | null = null;
   private results: { startedAt: number; until: number } | null = null;
   private timer?: ReturnType<Room['clock']['setTimeout']>;
@@ -182,14 +185,14 @@ export class PokerRoom extends Room {
         return this.reject(client, 'That turn is no longer available');
       }
       if (this.animation) return this.reject(client, 'Wait for the cards before acting');
-      const boardFrom = this.hand?.board.length ?? 0;
+      let before: HoldemHand;
       try {
-        this.apply(seat, action);
+        before = this.apply(seat, action);
       } catch (error) {
         if (!(error instanceof RangeError)) throw error;
         return this.reject(client, error.message);
       }
-      this.afterAction(boardFrom);
+      this.afterAction(before);
     });
     this.onMessage('show-cards', (client, payload: unknown) => {
       const show = showPayload.safeParse(payload);
@@ -348,7 +351,7 @@ export class PokerRoom extends Room {
     this.handNumber++;
     this.turn = 0;
     this.results = null;
-    this.schedule(0, true);
+    this.schedule(null);
     return true;
   }
 
@@ -357,8 +360,10 @@ export class PokerRoom extends Room {
   }
 
   private apply(seat: number, action: HoldemAction) {
-    if (!this.hand) throw new RangeError('No hand is in progress');
-    this.hand = holdemEngine.applyAction(this.hand, seat, action);
+    const before = this.hand;
+    if (!before) throw new RangeError('No hand is in progress');
+    this.hand = holdemEngine.applyAction(before, seat, action);
+    return before;
   }
 
   private applyTimeout() {
@@ -378,23 +383,50 @@ export class PokerRoom extends Room {
   }
 
   private expireTurn() {
-    const boardFrom = this.hand?.board.length ?? 0;
+    const before = this.hand;
+    if (!before || before.street === 'complete') return;
     this.applyTimeout();
-    this.afterAction(boardFrom);
+    this.afterAction(before);
   }
 
-  private afterAction(boardFrom: number) {
+  private afterAction(before: HoldemHand) {
     while (this.actingPlayerDeparted()) this.applyTimeout();
-    this.schedule(boardFrom);
+    this.schedule(before);
     this.publish();
   }
 
-  private schedule(boardFrom: number, deal = false) {
+  private recordChipMotion(before: HoldemHand | null, hand: HoldemHand) {
+    const closedStreet =
+      hand.street === 'complete' || (before !== null && before.street !== hand.street);
+    const wagers: ChipAward[] = [];
+    const collected: ChipAward[] = [];
+    for (const { seat, committed } of hand.players) {
+      const previous = before?.players.find((p) => p.seat === seat);
+      const wager = committed - (previous?.committed ?? 0);
+      if (wager > 0) wagers.push({ seat, amount: wager });
+      if (closedStreet) {
+        const refund =
+          hand.street === 'complete'
+            ? (hand.settlement.refunds.find((p) => p.seat === seat)?.amount ?? 0)
+            : 0;
+        const amount = (previous?.streetCommitted ?? 0) + wager - refund;
+        if (amount > 0) collected.push({ seat, amount });
+      }
+    }
+    if (wagers.length || collected.length) {
+      this.chipMotion = { startedAt: performance.now(), wagers, collected };
+    } else if (closedStreet) {
+      this.chipMotion = null;
+    }
+  }
+
+  private schedule(before: HoldemHand | null) {
     this.timer?.clear();
     this.timer = undefined;
     this.turnDeadline = null;
     const hand = this.hand;
     if (!hand) return;
+    this.recordChipMotion(before, hand);
     if (hand.street === 'complete') {
       for (const { seat, stack } of hand.players) {
         const id = this.handSeats.get(seat);
@@ -408,8 +440,9 @@ export class PokerRoom extends Room {
       this.turn++;
     }
 
+    const boardFrom = before?.board.length ?? 0;
     const newCards = hand.board.length - boardFrom;
-    const dealMs = deal ? DEAL_MS : 0;
+    const dealMs = before === null ? DEAL_MS : 0;
     const boardMs = newCards > 3 ? RUNOUT_MS : newCards > 0 ? BOARD_MS : 0;
     const showdownMs = hand.street === 'complete' && hand.showdown.length ? SHOWDOWN_MS : 0;
     const duration = dealMs + boardMs + showdownMs;
@@ -450,6 +483,7 @@ export class PokerRoom extends Room {
     if (!member) return;
     const view = this.hand ? holdemEngine.view(this.hand, this.handSeat(client)) : null;
     const animation = this.animation;
+    const chipMotion = this.chipMotion;
     const snapshot: PokerRoomView = {
       table: this.settings,
       isHost: this.host === client.sessionId,
@@ -481,6 +515,11 @@ export class PokerRoom extends Room {
         boardFrom: animation.boardFrom,
         boardMs: animation.boardMs,
         showdownMs: animation.showdownMs,
+      },
+      chipMotion: chipMotion && {
+        elapsedMs: performance.now() - chipMotion.startedAt,
+        wagers: chipMotion.wagers,
+        collected: chipMotion.collected,
       },
       turnDeadline: this.turnDeadline,
       resultsUntil: this.results?.until ?? null,
