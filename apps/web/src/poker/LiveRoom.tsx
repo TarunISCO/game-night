@@ -2,6 +2,7 @@ import type {
   Card,
   HoldemAction,
   LegalHoldemAction,
+  PokerChatMessage,
   PokerHandHistoryEntry,
   PokerPreAction,
   PokerRoomAction,
@@ -14,6 +15,7 @@ import { fmt, SEAT_COUNT } from '../table/demo';
 import { rankLabel, SUIT_SYMBOL } from '../table/cards';
 import { LiveTable3D, type LiveTableProps } from '../table/Table3D';
 import { limits } from './labels';
+import TableChat from './TableChat';
 import { inviteHash } from './usePoker';
 
 const cardText = (card: Card) => `${rankLabel(card.rank)}${SUIT_SYMBOL[card.suit]}`;
@@ -28,12 +30,14 @@ export default function LiveRoom({
   roomId,
   view,
   receivedAt,
+  chat,
   connected,
   send,
 }: {
   roomId: string;
   view: PokerRoomView;
   receivedAt: number;
+  chat: readonly PokerChatMessage[];
   connected: boolean;
   send: (type: string, payload?: unknown) => void;
 }) {
@@ -374,6 +378,13 @@ export default function LiveRoom({
             </div>
           )}
           <HandHistory history={view.history} />
+          <TableChat
+            messages={chat}
+            canPost={view.canChat}
+            connected={connected}
+            ownOrder={yourEntry?.seatedOrder}
+            post={(text) => send('chat', { text })}
+          />
         </aside>
       </div>
     </main>

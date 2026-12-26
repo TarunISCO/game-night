@@ -2,7 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { Client, CloseCode, ErrorCode, type Room } from '@colyseus/sdk';
 import * as serverRandom from '@game-night/engine-core/server';
-import { createHoldemDeck, type Card, type PokerRoomView } from '@game-night/game-poker';
+import {
+  createHoldemDeck,
+  type Card,
+  type PokerChatMessage,
+  type PokerRoomView,
+} from '@game-night/game-poker';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createGameServer } from '../src/server.js';
 import { Tournament } from '../src/tournament.js';
@@ -101,6 +106,70 @@ it('rejects tournaments configured with rebuys', async () => {
   await expect(
     client.create('poker', { ...options(20), blindLevelMinutes: 5, rebuys: true }),
   ).rejects.toThrow('Tournaments do not allow rebuys');
+});
+
+it('lets spectators read room chat but rejects unseated, invalid, and rate-limited posts', async () => {
+  const host = observe(await client.create('poker', options(20)));
+  const spectator = observe(await client.joinById(host.roomId, { nickname: 'Spectator' }));
+  let lateJoiner: Room | undefined;
+  try {
+    const denied = message<{ message: string }>(spectator, 'room-error');
+    spectator.send('chat', { text: 'Not seated' });
+    expect((await denied).message).toMatch('Spectators cannot post');
+
+    await sit(host, 0);
+    for (const text of ['   ', 'x'.repeat(241)]) {
+      const invalid = message<{ message: string }>(host, 'room-error');
+      host.send('chat', { text });
+      expect((await invalid).message).toMatch('1 to 240 characters');
+    }
+
+    const echo = message<PokerChatMessage>(host, 'chat-message');
+    const incoming = message<PokerChatMessage>(spectator, 'chat-message');
+    host.send('chat', { text: '  Good hand!  ', nickname: 'Spoofed', seatedOrder: 99 });
+    const posted = await incoming;
+    expect(await echo).toEqual(posted);
+    expect(posted).toMatchObject({ text: 'Good hand!', nickname: 'Host', seatedOrder: 1 });
+    const throttled = message<{ message: string }>(host, 'room-error');
+    host.send('chat', { text: 'Too soon' });
+    expect((await throttled).message).toMatch('Wait a moment');
+
+    lateJoiner = observe(await client.joinById(host.roomId, { nickname: 'Late joiner' }));
+    const history = message<PokerChatMessage[]>(lateJoiner, 'chat-history');
+    lateJoiner.send('get-chat');
+    expect(await history).toEqual([posted]);
+  } finally {
+    await Promise.all([host.leave(), spectator.leave(), lateJoiner?.leave()]);
+  }
+});
+
+it('retains only the last 50 chat messages in order', async () => {
+  const host = observe(await client.create('poker', options(20)));
+  const players = [
+    host,
+    observe(await client.joinById(host.roomId, { nickname: 'One' })),
+    observe(await client.joinById(host.roomId, { nickname: 'Two' })),
+  ];
+  try {
+    for (const [seat, player] of players.entries()) {
+      player.onMessage('chat-message', () => {});
+      await sit(player, seat);
+    }
+    for (let i = 1; i <= 51; i++) {
+      testClock.offset += 1_000;
+      const sent = message<PokerChatMessage>(host, 'chat-message');
+      players[(i - 1) % players.length]!.send('chat', { text: `Message ${i}` });
+      await sent;
+    }
+    const history = message<PokerChatMessage[]>(host, 'chat-history');
+    host.send('get-chat');
+    expect((await history).map(({ text }) => text)).toEqual(
+      Array.from({ length: 50 }, (_, index) => `Message ${index + 2}`),
+    );
+  } finally {
+    testClock.offset = 0;
+    await Promise.all(players.map((player) => player.leave()));
+  }
 });
 
 it('lists public tables but never advertises invite-only tables or creator tokens', async () => {
@@ -731,6 +800,7 @@ it.each([
     expect(runout.animation?.boardMs).toBeGreaterThan(0);
     expect(runout.animation?.showdownMs).toBeGreaterThan(0);
     if (blindLevelMinutes !== null) {
+      expect(runout.canChat).toBe(false);
       expect(runout.tournament).toMatchObject({
         nextLevelInMs: null,
         result: {

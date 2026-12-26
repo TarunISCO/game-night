@@ -287,6 +287,32 @@ body {
   padding-top: 12px;
 }
 
+.chat-messages {
+  max-height: 12rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.chat-message + .chat-message {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+.chat-sender {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chat-sender .btn {
+  padding: 2px 8px;
+}
+
+.table-chat form {
+  margin-top: 12px;
+}
+
 .action-bar {
   display: flex;
   gap: 8px;

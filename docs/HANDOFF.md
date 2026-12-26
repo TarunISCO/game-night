@@ -1,6 +1,6 @@
 # Handoff — game-night
 
-_Last updated: 2026-12-27 (recent hand history)._ Read this first, then [PLAN.md](./PLAN.md).
+_Last updated: 2026-12-27 (table chat)._ Read this first, then [PLAN.md](./PLAN.md).
 
 ## 1. Where we are
 
@@ -65,6 +65,8 @@ Single-table tournaments lock seating at the first deal with no rebuys. Busted p
 
 Players waiting for their turn may queue Check/Fold or Call Any. Both check if free; Call Any can call all-in. The server consumes the choice once using the legal actions when the turn arrives and clears it on disconnect or a betting-round change. `set-pre-action` takes `handNumber`, `street`, and `action` (`check-fold`, `call-any`, or `null` to cancel). The `preAction` snapshot field is private to the player who queued it.
 
+Table chat retains the last 50 plain-text messages per room. Seated players can post; spectators and eliminated tournament players are read-only. `chat` accepts `{ text }` (1–240 characters, one message per 750 ms per sender). `get-chat` returns `chat-history` on join or reconnect, and `chat-message` streams new messages separately from game snapshots. Personal mute uses the sender's seating order, so it does not affect other viewers or a later occupant of the same seat.
+
 The Colyseus room names are `lobby` and `poker`. For development, use the [README](../README.md) server commands. Create `poker` with `name`, `nickname`, a client-generated 16-byte hex `creatorToken`, `inviteOnly`, `limit`, `buyIn`, `smallBlind`, `bigBlind`, and optional `password`, `turnSeconds`, and `rebuys`. For a tournament, set `blindLevelMinutes` to a whole number from 1 to 1440 and omit rebuys. The `tournament` snapshot is populated from the first deal; it reports the current level, the remaining time until a level is due, and the result when finished. Join by room ID with `nickname` and `password` if required; invite-only rooms are not listed. Request a snapshot with `get-view`, and listen for `view` and `room-error`. Commands: `sit` (`seat`), `start`, `set-pause` (`paused`), `kick` (`seat`, `seatedOrder` from the snapshot), `act` (`handNumber`, `turn`, `action`), `show-cards` (`handNumber`), and `rebuy`. Keep creator and reconnect tokens private.
 
 ## 3. Pending decisions (ask the owner — do not assume)
@@ -75,10 +77,10 @@ The Colyseus room names are `lobby` and `poker`. For development, use the [READM
 
 ## 4. Next step — Poker v1 social features
 
-- Add text chat, quick phrases, reactions, and mute. Confirm behavior with the owner before implementing.
+- Add quick phrases and emoji reactions. Confirm how they should appear and whether they should be retained.
 - Finish the poker v1 spectator and bot features in [PLAN.md](./PLAN.md) and verify on desktop first. Keep existing mobile support; defer mobile-specific polish.
 
-Formatting, lint, typecheck, all 54 tests, and the production build passed. Desktop browser checks covered tournaments, pre-actions, best-five highlighting, and history access for a returning participant versus a late spectator. The scripted demo remains separate. The app has not been deployed.
+Formatting, lint, typecheck, all 56 tests, and the production build passed. Desktop browser checks covered tournaments, pre-actions, best-five highlighting, participant-only history, and table chat with personal mute and read-only spectators. The scripted demo remains separate. The app has not been deployed.
 
 ## 5. Environment & gotchas
 

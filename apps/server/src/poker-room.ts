@@ -5,11 +5,14 @@ import { shuffleForServer } from '@game-night/engine-core/server';
 import {
   createHoldemDeck,
   holdemEngine,
+  POKER_CHAT_LIMIT,
+  POKER_CHAT_MAX_LENGTH,
   showHoldemCards,
   type ChipAward,
   type HoldemAction,
   type HoldemHand,
   type PokerCardAnimation,
+  type PokerChatMessage,
   type PokerChipMotion,
   type PokerHandHistoryEntry,
   type PokerPreAction,
@@ -27,6 +30,7 @@ const RUNOUT_MS = 1_000;
 const SHOWDOWN_MS = 400;
 const MAX_SEATS = 8;
 const HAND_HISTORY_LIMIT = 10;
+const CHAT_COOLDOWN_MS = 750;
 const derivePassword = (password: string, salt: Buffer) =>
   new Promise<Buffer>((resolve, reject) => {
     scrypt(password, salt, 32, (error, hash) => {
@@ -93,6 +97,7 @@ const preActionPayload = z.object({
 const showPayload = z.object({ handNumber: z.int().positive() });
 const pausePayload = z.object({ paused: z.boolean() });
 const kickPayload = seatPayload.extend({ seatedOrder: z.int().positive() });
+const chatPayload = z.object({ text: z.string().trim().min(1).max(POKER_CHAT_MAX_LENGTH) });
 
 interface Member {
   nickname: string;
@@ -101,6 +106,7 @@ interface Member {
   seat: number | null;
   stack: number;
   seatedOrder: number | null;
+  lastChatAt?: number;
   reconnect?: ReturnType<Room['allowReconnection']>;
 }
 
@@ -112,6 +118,8 @@ export class PokerRoom extends Room {
   private passwordProof?: { salt: Buffer; hash: Buffer };
   private host: string | undefined;
   private seatingOrder = 0;
+  private chatSequence = 0;
+  private readonly chat: PokerChatMessage[] = [];
   private readonly members = new Map<string, Member>();
   private readonly handSeats = new Map<number, string>();
   private readonly pendingKicks = new Set<string>();
@@ -151,6 +159,32 @@ export class PokerRoom extends Room {
       },
     });
     this.onMessage('get-view', (client) => this.sendView(client));
+    this.onMessage('get-chat', (client) => client.send('chat-history', this.chat));
+    this.onMessage('chat', (client, payload: unknown) => {
+      const member = this.members.get(client.sessionId);
+      if (!this.canChat(member)) return this.reject(client, 'Spectators cannot post in table chat');
+      const parsed = chatPayload.safeParse(payload);
+      if (!parsed.success) {
+        return this.reject(
+          client,
+          `Enter a chat message of 1 to ${POKER_CHAT_MAX_LENGTH} characters`,
+        );
+      }
+      const now = performance.now();
+      if (member.lastChatAt !== undefined && now - member.lastChatAt < CHAT_COOLDOWN_MS) {
+        return this.reject(client, 'Wait a moment before sending another chat message');
+      }
+      member.lastChatAt = now;
+      const message = {
+        id: ++this.chatSequence,
+        seatedOrder: member.seatedOrder,
+        nickname: member.nickname,
+        text: parsed.data.text,
+      };
+      this.chat.push(message);
+      if (this.chat.length > POKER_CHAT_LIMIT) this.chat.shift();
+      this.broadcast('chat-message', message);
+    });
     this.onMessage('sit', (client, payload: unknown) => {
       if (this.tournament) return this.reject(client, 'Tournament seats are locked');
       const seat = seatPayload.safeParse(payload);
@@ -389,6 +423,12 @@ export class PokerRoom extends Room {
       !!member &&
       member.seat !== null &&
       member.stack === 0
+    );
+  }
+
+  private canChat(member: Member | undefined): member is Member & { seatedOrder: number } {
+    return (
+      member?.seatedOrder != null && member.connected && (!this.tournament || member.stack > 0)
     );
   }
 
@@ -638,6 +678,7 @@ export class PokerRoom extends Room {
       isHost: this.host === client.sessionId,
       yourSeat: member.seat,
       canRebuy: this.canRebuy(member),
+      canChat: this.canChat(member),
       seats: [...this.members].flatMap(([id, p]) => {
         if (p.seat === null || p.seatedOrder === null) return [];
         const handPlayer =

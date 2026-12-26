@@ -3,6 +3,16 @@ import type { BettingLimit, BettingStreet, HoldemAction, ShowdownHand } from './
 import type { ChipAward, PotSettlement } from './payouts.js';
 import type { HoldemView } from './view.js';
 
+export const POKER_CHAT_LIMIT = 50;
+export const POKER_CHAT_MAX_LENGTH = 240;
+
+export interface PokerChatMessage {
+  id: number;
+  seatedOrder: number;
+  nickname: string;
+  text: string;
+}
+
 export interface PokerRoomSettings {
   name: string;
   inviteOnly: boolean;
@@ -48,6 +58,7 @@ export interface PokerRoomView {
   isHost: boolean;
   yourSeat: number | null;
   canRebuy: boolean;
+  canChat: boolean;
   seats: {
     seat: number;
     nickname: string;

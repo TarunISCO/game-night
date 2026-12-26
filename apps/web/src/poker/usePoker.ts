@@ -1,5 +1,10 @@
 import { Client, CloseCode, ErrorCode, MatchMakeError, type Room } from '@colyseus/sdk';
-import type { PokerRoomListing, PokerRoomView } from '@game-night/game-poker';
+import {
+  POKER_CHAT_LIMIT,
+  type PokerChatMessage,
+  type PokerRoomListing,
+  type PokerRoomView,
+} from '@game-night/game-poker';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 export const inviteHash = (id: string) => `#/room/${id}`;
@@ -23,6 +28,7 @@ export function usePoker() {
     null,
   );
   const [error, setError] = useState<string | null>(null);
+  const [chat, setChat] = useState<readonly PokerChatMessage[]>([]);
   const [busy, setBusy] = useState(false);
   const [connected, setConnected] = useState(false);
   const current = useRef<Room | null>(null);
@@ -63,18 +69,28 @@ export function usePoker() {
       joined.onMessage('view', (view: PokerRoomView) => {
         if (current.current === joined) setSnapshot({ view, receivedAt: performance.now() });
       });
+      joined.onMessage('chat-history', (messages: PokerChatMessage[]) => {
+        if (current.current === joined) setChat(messages);
+      });
+      joined.onMessage('chat-message', (message: PokerChatMessage) => {
+        if (current.current === joined) {
+          setChat((previous) => [...previous.slice(-(POKER_CHAT_LIMIT - 1)), message]);
+        }
+      });
       joined.onMessage('room-error', ({ message }: { message: string }) => setError(message));
       joined.onDrop(() => setConnected(false));
       joined.onReconnect(() => {
         saveToken();
         setConnected(true);
         joined.send('get-view');
+        joined.send('get-chat');
       });
       joined.onLeave((code, reason) => {
         if (current.current !== joined) return;
         current.current = null;
         setRoomId(null);
         setSnapshot(null);
+        setChat([]);
         setConnected(false);
         if (code === CloseCode.CONSENTED) {
           sessionStorage.removeItem(tokenKey(joined.roomId));
@@ -84,6 +100,7 @@ export function usePoker() {
         }
       });
       joined.send('get-view');
+      joined.send('get-chat');
     } catch (failure) {
       if (mounted.current) setError(errorMessage(failure));
     } finally {
@@ -105,6 +122,7 @@ export function usePoker() {
       setConnected(false);
       setRoomId(null);
       setSnapshot(null);
+      setChat([]);
       setBusy(false);
       window.location.hash = '/';
     }
@@ -138,7 +156,7 @@ export function usePoker() {
     active.send(type, payload);
   }
 
-  return { sdk, roomId, snapshot, busy, connected, error, connect, leave, resume, send };
+  return { sdk, roomId, snapshot, chat, busy, connected, error, connect, leave, resume, send };
 }
 
 export function useLobby(sdk: Client, enabled: boolean, retry: number) {
