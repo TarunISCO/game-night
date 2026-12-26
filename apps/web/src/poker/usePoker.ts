@@ -19,7 +19,9 @@ export function usePoker() {
     [],
   );
   const [roomId, setRoomId] = useState<string | null>(null);
-  const [snapshot, setSnapshot] = useState<PokerRoomView | null>(null);
+  const [snapshot, setSnapshot] = useState<{ view: PokerRoomView; receivedAt: number } | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -59,7 +61,7 @@ export function usePoker() {
         sessionStorage.setItem(tokenKey(joined.roomId), joined.reconnectionToken);
       saveToken();
       joined.onMessage('view', (view: PokerRoomView) => {
-        if (current.current === joined) setSnapshot(view);
+        if (current.current === joined) setSnapshot({ view, receivedAt: performance.now() });
       });
       joined.onMessage('room-error', ({ message }: { message: string }) => setError(message));
       joined.onDrop(() => setConnected(false));

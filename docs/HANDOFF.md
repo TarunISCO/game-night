@@ -1,6 +1,6 @@
 # Handoff — game-night
 
-_Last updated: 2026-12-26 (host removal after the current hand)._ Read this first, then [PLAN.md](./PLAN.md).
+_Last updated: 2026-12-27 (live card and payout animations)._ Read this first, then [PLAN.md](./PLAN.md).
 
 ## 1. Where we are
 
@@ -35,7 +35,7 @@ docs/PLAN.md                  Full end-to-end plan & all product decisions
 
 The owner chose full 3D after comparing the prototypes. The 2.5D prototype and its PixiJS/GSAP dependencies were removed.
 
-The demo retains its scripted deal animations. The multiplayer scene uses the same 3D table and renders the latest server snapshot; dealing, card flips, and chip motion are not animated in multiplayer yet.
+The demo retains its scripted animations. The multiplayer scene animates the initial deal, board reveals (including all-in runouts), and automatic showdown flips. Payout chips move from the pot to each winner during the existing results window; this does not delay settlement, show-cards, or the next deal. Snapshots include elapsed time so reconnecting clients do not replay animations from the start. The live table respects the system reduced-motion preference.
 
 `@game-night/game-poker` evaluates the best five out of five to seven cards, compares hand ranks without breaking ties by suit, and settles final per-seat commitments. `settlePots` takes clockwise seat numbers (0–7); folded chips count toward pots but folded seats cannot win. Uncalled chips are returned separately, and odd chips go to tied winners clockwise from the dealer's left.
 
@@ -45,7 +45,7 @@ At a contested all-in showdown, all live hands are revealed. Otherwise only pot 
 
 Fixed-Limit allows one bet plus three raises per street. Lift that cap if only two players can still act before the cap is reached; a cap already reached stays in effect. The fixed bet is one big blind preflop/flop and two on the turn/river.
 
-Multiplayer rooms use play chips and an eight-seat limit. The host starts the first hand; later hands deal automatically after an eight-second results/show-cards window if at least two connected seats still have chips. The server shuffles, validates each action against the session's seat and current turn, and publishes only personalized table views. The default turn time is 20 seconds (check if legal, otherwise fold); a dropped connection can reclaim its seat for 60 seconds. The turn clock continues during reconnect.
+Multiplayer rooms use play chips and an eight-seat limit. The host starts the first hand; later hands deal automatically after an eight-second results/show-cards window if at least two connected seats still have chips. The server shuffles, validates each action against the session's seat and current turn, and publishes only personalized table views. Betting opens and the full turn clock starts after the short, server-timed deal or board reveal; on the same street it starts immediately. The results clock starts after automatic reveals. The default turn time is 20 seconds (check if legal, otherwise fold); a dropped connection can reclaim its seat for 60 seconds. The turn clock continues during reconnect.
 
 Host controls stay reserved during reconnect. If the host leaves permanently, the longest-seated connected player takes over; if there is no eligible player yet, the next eligible seated player takes over.
 
@@ -59,17 +59,16 @@ The Colyseus room names are `lobby` and `poker`. For development, use the [READM
 
 ## 3. Pending decisions (ask the owner — do not assume)
 
-1. **Live animation timing**: decide whether turns start immediately as they do now, or the server waits for the deal/reveal to finish before starting the clock.
-2. **Brand name** (repo is `game-night`; working title only).
-3. **License** for the public repo (none chosen yet → currently "all rights reserved" by default).
-4. Hosting provider (at deploy time), second game, achievements/cosmetics (v1.1).
+1. **Brand name** (repo is `game-night`; working title only).
+2. **License** for the public repo (none chosen yet → currently "all rights reserved" by default).
+3. Hosting provider (at deploy time), second game, achievements/cosmetics (v1.1).
 
 ## 4. Next step — Host controls and live animation (PLAN Day 4–9)
 
+- Animate bets moving from seats to the table and chips collecting into the pot between streets.
 - Complete remaining room controls. Invite-only rooms currently hide the listing but do not require a password.
-- Add live deal, reveal, and pot animations driven by server updates; keep the scripted demo separate.
 
-Paused after completing host removal. Formatting, lint, typecheck, all 37 tests, and the production build passed. A two-tab smoke test confirmed that the guest saw the queued notice and kept their cards during the hand; the host saw the guest's payout and freed seat, and the guest returned to the lobby without a resume option. The app has not been deployed.
+Formatting, lint, typecheck, all 39 tests, and the production build passed for the live animations. Browser checks covered the deal, flop, all-in reveal, and payout motion during the full results countdown. The scripted demo still renders and can deal again. The app has not been deployed.
 
 ## 5. Environment & gotchas
 

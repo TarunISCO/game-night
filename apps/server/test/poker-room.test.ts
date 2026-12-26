@@ -48,6 +48,12 @@ function view(room: Room) {
   return snapshot;
 }
 
+function readyTurn(room: Room) {
+  const snapshot = message<PokerRoomView>(room, 'view', (v) => v.turnDeadline !== null);
+  room.send('get-view');
+  return snapshot;
+}
+
 const options = (turnSeconds: number) => ({
   name: 'Friends table',
   nickname: 'Host',
@@ -138,12 +144,17 @@ it('runs a private hand with per-client cards, reconnects, and deals again after
       hand: { yourCards: other.hand?.yourCards },
     });
 
+    await readyTurn(host);
     const results = message<PokerRoomView>(host, 'view', (v) => v.hand?.street === 'complete');
     const acting = first.hand?.actingSeat === 0 ? host : returning;
     acting.send('act', { handNumber: 1, turn: first.turn, action: { type: 'fold' } });
     const result = await results;
     expect(result.hand).toMatchObject({ street: 'complete', board: [], showdown: [] });
     expect(result.resultsUntil).toBeGreaterThan(Date.now());
+    expect(result.resultsElapsedMs).toBeLessThan(300);
+    const refreshedResult = await view(spectator);
+    expect(refreshedResult.resultsUntil).toBe(result.resultsUntil);
+    expect(refreshedResult.resultsElapsedMs).toBeGreaterThanOrEqual(result.resultsElapsedMs!);
     const second = await message<PokerRoomView>(host, 'view', (v) => v.handNumber === 2, 10_000);
     expect(second.hand?.dealerSeat).not.toBe(first.hand?.dealerSeat);
     expect(second.hand?.street).toBe('preflop');
@@ -167,6 +178,97 @@ it('auto-folds a player who lets a call deadline expire', async () => {
     const result = await results;
     expect(result.hand?.players.filter(({ folded }) => folded)).toHaveLength(1);
     expect(result.hand?.board).toEqual([]);
+  } finally {
+    await Promise.all([host.leave(), guest.leave()]);
+  }
+});
+
+it('opens a full turn after dealing and revealing cards, but not after every action', async () => {
+  const host = observe(await client.create('poker', options(20)));
+  const guest = observe(await client.joinById(host.roomId, { nickname: 'Guest' }));
+  try {
+    await sit(host, 0);
+    await sit(guest, 4);
+    const started = message<PokerRoomView>(host, 'view', (v) => v.handNumber === 1);
+    host.send('start');
+    const deal = await started;
+    const dealReceivedAt = performance.now();
+    const button = deal.hand?.actingSeat === 0 ? host : guest;
+    const bigBlind = button === host ? guest : host;
+    expect(deal).toMatchObject({
+      animation: { dealMs: expect.any(Number), boardMs: 0 },
+      hand: { legalActions: [] },
+      turnDeadline: null,
+    });
+    expect(deal.animation?.dealMs).toBeGreaterThan(0);
+    const rejected = message<{ message: string }>(button, 'room-error');
+    button.send('act', { handNumber: 1, turn: deal.turn, action: { type: 'call' } });
+    expect((await rejected).message).toMatch('Wait for the cards');
+
+    const first = await readyTurn(button);
+    expect(performance.now() - dealReceivedAt + deal.animation!.elapsedMs).toBeGreaterThanOrEqual(
+      deal.animation!.dealMs - 50,
+    );
+    expect(first.turnDeadline! - Date.now()).toBeGreaterThan(19_700);
+    expect(first).toMatchObject({
+      animation: null,
+      turn: deal.turn,
+      hand: { legalActions: expect.arrayContaining([{ type: 'call', amount: 5 }]) },
+    });
+
+    const sameStreet = message<PokerRoomView>(bigBlind, 'view', (v) => v.turn > first.turn);
+    button.send('act', { handNumber: 1, turn: first.turn, action: { type: 'call' } });
+    const checked = await sameStreet;
+    expect(checked).toMatchObject({
+      animation: null,
+      turnDeadline: expect.any(Number),
+      hand: { street: 'preflop' },
+    });
+
+    const flop = message<PokerRoomView>(bigBlind, 'view', (v) => v.hand?.street === 'flop');
+    bigBlind.send('act', { handNumber: 1, turn: checked.turn, action: { type: 'check' } });
+    const revealing = await flop;
+    const flopReceivedAt = performance.now();
+    expect(revealing).toMatchObject({
+      animation: { dealMs: 0, boardFrom: 0 },
+      hand: { legalActions: [] },
+      turnDeadline: null,
+    });
+    expect(revealing.animation?.boardMs).toBeGreaterThan(0);
+    expect(revealing.hand?.board).toHaveLength(3);
+    const flopTurn = await readyTurn(bigBlind);
+    expect(
+      performance.now() - flopReceivedAt + revealing.animation!.elapsedMs,
+    ).toBeGreaterThanOrEqual(revealing.animation!.boardMs - 50);
+    expect(flopTurn.turnDeadline! - Date.now()).toBeGreaterThan(19_700);
+    expect(flopTurn).toMatchObject({
+      animation: null,
+      turn: revealing.turn,
+      hand: { street: 'flop', legalActions: expect.arrayContaining([{ type: 'check' }]) },
+    });
+  } finally {
+    await Promise.all([host.leave(), guest.leave()]);
+  }
+});
+
+it('finishes the deal before auto-folding a player who leaves during it', async () => {
+  const host = observe(await client.create('poker', options(20)));
+  const guest = observe(await client.joinById(host.roomId, { nickname: 'Guest' }));
+  try {
+    await sit(host, 0);
+    await sit(guest, 4);
+    const started = message<PokerRoomView>(host, 'view', (v) => v.animation !== null);
+    host.send('start');
+    const deal = await started;
+    const actorSeat = deal.hand?.actingSeat;
+    const [actor, remaining] = actorSeat === 0 ? [host, guest] : [guest, host];
+    const left = message<PokerRoomView>(remaining, 'view', (v) =>
+      v.seats.some(({ seat, connected }) => seat === actorSeat && !connected),
+    );
+    const complete = message<PokerRoomView>(remaining, 'view', (v) => v.resultsUntil !== null);
+    await actor.leave();
+    expect(await left).toMatchObject({ turnDeadline: null, hand: { street: 'preflop' } });
+    expect((await complete).hand?.players.find((p) => p.seat === actorSeat)?.folded).toBe(true);
   } finally {
     await Promise.all([host.leave(), guest.leave()]);
   }
@@ -201,7 +303,7 @@ it('lets only the host pause the next deal without changing the current turn', a
     const denied = message<{ message: string }>(guest, 'room-error');
     guest.send('set-pause', { paused: true });
     expect((await denied).message).toMatch('Only the host');
-    const started = message<PokerRoomView>(host, 'view', (v) => v.handNumber === 1);
+    const started = message<PokerRoomView>(host, 'view', (v) => v.turnDeadline !== null);
     host.send('start');
     const first = await started;
 
@@ -235,7 +337,7 @@ it('lets a queued player finish their hand and removes them before the next deal
   );
   try {
     for (const [seat, player] of players.entries()) await sit(player, seat);
-    const started = message<PokerRoomView>(host, 'view', (v) => v.handNumber === 1);
+    const started = message<PokerRoomView>(host, 'view', (v) => v.turnDeadline !== null);
     host.send('start');
     const first = await started;
     const target = first.seats.find(({ seat }) => seat === first.hand?.actingSeat)!;
@@ -327,7 +429,7 @@ it('passes host controls again if the queued player inherited them during the ha
   try {
     await sit(queued, 0);
     await sit(remaining, 4);
-    const started = message<PokerRoomView>(host, 'view', (v) => v.handNumber === 1);
+    const started = message<PokerRoomView>(host, 'view', (v) => v.turnDeadline !== null);
     host.send('start');
     const first = await started;
     const target = first.seats.find((p) => p.seat === 0)!;
@@ -378,14 +480,28 @@ it.each([true, false])('only allows a busted seat to rebuy when enabled (%s)', a
   try {
     await sit(host, 0);
     await sit(guest, 4);
-    const started = message<PokerRoomView>(host, 'view', (v) => v.handNumber === 1);
+    const started = message<PokerRoomView>(host, 'view', (v) => v.turnDeadline !== null);
     host.send('start');
     const first = await started;
     const button = first.hand?.actingSeat === 0 ? host : guest;
     const other = button === host ? guest : host;
     const complete = message<PokerRoomView>(button, 'view', (v) => v.hand?.street === 'complete');
     button.send('act', { handNumber: 1, turn: first.turn, action: { type: 'call' } });
-    expect(await complete).toMatchObject({ canRebuy: rebuys });
+    const runout = await complete;
+    expect(runout).toMatchObject({
+      canRebuy: rebuys,
+      animation: { dealMs: 0, boardFrom: 0 },
+      resultsUntil: null,
+      resultsElapsedMs: null,
+      hand: { canShowCards: false },
+    });
+    expect(runout.hand?.board).toHaveLength(5);
+    expect(runout.hand?.showdown.map(({ seat }) => seat).sort()).toEqual([0, 4]);
+    expect(runout.animation?.boardMs).toBeGreaterThan(0);
+    expect(runout.animation?.showdownMs).toBeGreaterThan(0);
+    const results = await message<PokerRoomView>(button, 'view', (v) => v.resultsUntil !== null);
+    expect(results.resultsUntil! - Date.now()).toBeGreaterThan(7_700);
+    expect(results.animation).toBeNull();
 
     const denied = message<{ message: string }>(other, 'room-error');
     other.send('rebuy');

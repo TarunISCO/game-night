@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { CloseCode, Room, ServerError, type Client } from '@colyseus/core';
 import { shuffleForServer } from '@game-night/engine-core/server';
 import {
@@ -7,6 +8,7 @@ import {
   showHoldemCards,
   type HoldemAction,
   type HoldemHand,
+  type PokerCardAnimation,
   type PokerRoomSettings,
   type PokerRoomView,
 } from '@game-night/game-poker';
@@ -14,6 +16,10 @@ import { z } from 'zod';
 
 const RECONNECT_SECONDS = 60;
 const RESULTS_MS = 8_000;
+const DEAL_MS = 1_100;
+const BOARD_MS = 600;
+const RUNOUT_MS = 1_000;
+const SHOWDOWN_MS = 400;
 const MAX_SEATS = 8;
 const chips = z
   .int()
@@ -84,8 +90,9 @@ export class PokerRoom extends Room {
   private handNumber = 0;
   private turn = 0;
   private paused = false;
+  private animation: (Omit<PokerCardAnimation, 'elapsedMs'> & { startedAt: number }) | null = null;
   private turnDeadline: number | null = null;
-  private resultsUntil: number | null = null;
+  private results: { startedAt: number; until: number } | null = null;
   private timer?: ReturnType<Room['clock']['setTimeout']>;
 
   async onCreate(options: unknown) {
@@ -174,13 +181,15 @@ export class PokerRoom extends Room {
       if (seat === undefined || handNumber !== this.handNumber || turn !== this.turn) {
         return this.reject(client, 'That turn is no longer available');
       }
+      if (this.animation) return this.reject(client, 'Wait for the cards before acting');
+      const boardFrom = this.hand?.board.length ?? 0;
       try {
         this.apply(seat, action);
       } catch (error) {
         if (!(error instanceof RangeError)) throw error;
         return this.reject(client, error.message);
       }
-      this.afterAction();
+      this.afterAction(boardFrom);
     });
     this.onMessage('show-cards', (client, payload: unknown) => {
       const show = showPayload.safeParse(payload);
@@ -253,10 +262,10 @@ export class PokerRoom extends Room {
       ownsLiveHand &&
       this.hand &&
       this.hand.street !== 'complete' &&
-      this.hand.actingSeat === member.seat
+      this.hand.actingSeat === member.seat &&
+      !this.animation
     ) {
-      this.applyTimeout();
-      this.afterAction();
+      this.expireTurn();
       return;
     }
     this.publish();
@@ -304,7 +313,7 @@ export class PokerRoom extends Room {
   }
 
   private dealIfReady(hostStarting = false): boolean {
-    if (this.paused) return false;
+    if (this.paused || this.animation) return false;
     if (
       !hostStarting &&
       (!this.hand || this.hand.street !== 'complete' || this.inResultsWindow())
@@ -338,13 +347,13 @@ export class PokerRoom extends Room {
     this.handNames = players.map(({ seat, nickname }) => ({ seat, nickname }));
     this.handNumber++;
     this.turn = 0;
-    this.resultsUntil = null;
-    this.schedule();
+    this.results = null;
+    this.schedule(0, true);
     return true;
   }
 
   private inResultsWindow(): boolean {
-    return this.resultsUntil !== null && Date.now() < this.resultsUntil;
+    return this.results !== null && performance.now() - this.results.startedAt < RESULTS_MS;
   }
 
   private apply(seat: number, action: HoldemAction) {
@@ -361,24 +370,33 @@ export class PokerRoom extends Room {
     this.apply(seat, { type: canCheck ? 'check' : 'fold' });
   }
 
-  private afterAction() {
-    while (this.hand && this.hand.street !== 'complete') {
-      const id = this.handSeats.get(this.hand.actingSeat);
-      if (id === undefined) throw new Error('Acting seat is missing its owner');
-      if (!this.members.get(id)?.departed) break;
-      this.applyTimeout();
-    }
-    this.schedule();
+  private actingPlayerDeparted() {
+    if (!this.hand || this.hand.street === 'complete') return false;
+    const id = this.handSeats.get(this.hand.actingSeat);
+    if (id === undefined) throw new Error('Acting seat is missing its owner');
+    return this.members.get(id)?.departed ?? false;
+  }
+
+  private expireTurn() {
+    const boardFrom = this.hand?.board.length ?? 0;
+    this.applyTimeout();
+    this.afterAction(boardFrom);
+  }
+
+  private afterAction(boardFrom: number) {
+    while (this.actingPlayerDeparted()) this.applyTimeout();
+    this.schedule(boardFrom);
     this.publish();
   }
 
-  private schedule() {
+  private schedule(boardFrom: number, deal = false) {
     this.timer?.clear();
     this.timer = undefined;
     this.turnDeadline = null;
-    if (!this.hand) return;
-    if (this.hand.street === 'complete') {
-      for (const { seat, stack } of this.hand.players) {
+    const hand = this.hand;
+    if (!hand) return;
+    if (hand.street === 'complete') {
+      for (const { seat, stack } of hand.players) {
         const id = this.handSeats.get(seat);
         if (id === undefined) throw new Error('Settled seat is missing its owner');
         const member = this.members.get(id);
@@ -386,27 +404,52 @@ export class PokerRoom extends Room {
         else if (member) member.stack = stack;
       }
       for (const id of this.pendingKicks) this.removePlayer(id);
-      this.resultsUntil = Date.now() + RESULTS_MS;
+    } else {
+      this.turn++;
+    }
+
+    const newCards = hand.board.length - boardFrom;
+    const dealMs = deal ? DEAL_MS : 0;
+    const boardMs = newCards > 3 ? RUNOUT_MS : newCards > 0 ? BOARD_MS : 0;
+    const showdownMs = hand.street === 'complete' && hand.showdown.length ? SHOWDOWN_MS : 0;
+    const duration = dealMs + boardMs + showdownMs;
+    if (duration === 0) {
+      this.startClock();
+      return;
+    }
+
+    this.animation = { startedAt: performance.now(), dealMs, boardFrom, boardMs, showdownMs };
+    this.timer = this.clock.setTimeout(() => {
+      this.animation = null;
+      if (this.actingPlayerDeparted()) {
+        this.expireTurn();
+        return;
+      }
+      this.startClock();
+      this.publish();
+    }, duration);
+  }
+
+  private startClock() {
+    if (this.hand?.street === 'complete') {
+      this.results = { startedAt: performance.now(), until: Date.now() + RESULTS_MS };
       this.timer = this.clock.setTimeout(() => {
-        this.resultsUntil = null;
+        this.results = null;
         this.dealIfReady();
         this.publish();
       }, RESULTS_MS);
       return;
     }
-    this.turn++;
     const delay = this.settings.turnSeconds * 1000;
     this.turnDeadline = Date.now() + delay;
-    this.timer = this.clock.setTimeout(() => {
-      this.applyTimeout();
-      this.afterAction();
-    }, delay);
+    this.timer = this.clock.setTimeout(() => this.expireTurn(), delay);
   }
 
   private sendView(client: Client) {
     const member = this.members.get(client.sessionId);
     if (!member) return;
     const view = this.hand ? holdemEngine.view(this.hand, this.handSeat(client)) : null;
+    const animation = this.animation;
     const snapshot: PokerRoomView = {
       table: this.settings,
       isHost: this.host === client.sessionId,
@@ -432,9 +475,21 @@ export class PokerRoom extends Room {
       handNumber: this.handNumber,
       turn: this.turn,
       paused: this.paused,
+      animation: animation && {
+        elapsedMs: performance.now() - animation.startedAt,
+        dealMs: animation.dealMs,
+        boardFrom: animation.boardFrom,
+        boardMs: animation.boardMs,
+        showdownMs: animation.showdownMs,
+      },
       turnDeadline: this.turnDeadline,
-      resultsUntil: this.resultsUntil,
-      hand: view ? { ...view, canShowCards: view.canShowCards && this.inResultsWindow() } : null,
+      resultsUntil: this.results?.until ?? null,
+      resultsElapsedMs: this.results === null ? null : performance.now() - this.results.startedAt,
+      hand: view && {
+        ...view,
+        legalActions: animation ? [] : view.legalActions,
+        canShowCards: view.canShowCards && this.inResultsWindow(),
+      },
       handNames: this.handNames,
     };
     client.send('view', snapshot);

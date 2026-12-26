@@ -17,17 +17,21 @@ const cardText = (card: Card) => `${rankLabel(card.rank)}${SUIT_SYMBOL[card.suit
 export default function LiveRoom({
   roomId,
   view,
+  receivedAt,
   connected,
   send,
 }: {
   roomId: string;
   view: PokerRoomView;
+  receivedAt: number;
   connected: boolean;
   send: (type: string, payload?: unknown) => void;
 }) {
   const { table, seats, yourSeat, hand, handNumber, turn, turnDeadline, resultsUntil, paused } =
     view;
+  const { animation, resultsElapsedMs } = view;
   const summary = hand?.street === 'complete';
+  const visibleBoard = hand?.board.slice(0, animation?.boardFrom) ?? [];
   const seated = seats.filter(({ connected, stack }) => connected && stack > 0).length;
   const nickname = (seat: number) =>
     view.handNames.find((p) => p.seat === seat)?.nickname ?? `Seat ${seat + 1}`;
@@ -35,11 +39,29 @@ export default function LiveRoom({
     ? hand.players.map((player) => ({ ...player, nickname: nickname(player.seat) }))
     : seats;
   const relative = (seat: number) => (seat - (yourSeat ?? 0) + SEAT_COUNT) % SEAT_COUNT;
+  const awards = new Map<number, number>();
+  for (const pot of hand?.settlement?.pots ?? []) {
+    for (const { seat, amount } of pot.awards) {
+      const index = relative(seat);
+      awards.set(index, (awards.get(index) ?? 0) + amount);
+    }
+  }
   const model: LiveTableProps = {
     board: hand?.board ?? [],
-    pot: hand?.pot ?? 0,
+    pot:
+      animation && summary
+        ? [...awards.values()].reduce((total, amount) => total + amount, 0)
+        : (hand?.pot ?? 0),
     dealer: hand ? relative(hand.dealerSeat) : null,
-    active: hand?.actingSeat != null ? relative(hand.actingSeat) : null,
+    active: hand?.actingSeat != null && !animation ? relative(hand.actingSeat) : null,
+    animation: animation && { ...animation, startedAt: receivedAt - animation.elapsedMs },
+    payout:
+      resultsElapsedMs === null
+        ? null
+        : {
+            startedAt: receivedAt - resultsElapsedMs,
+            awards: [...awards],
+          },
     seats: visualSeats.map(({ seat, nickname, stack }) => {
       const player = hand?.players.find((p) => p.seat === seat);
       const cards =
@@ -50,6 +72,7 @@ export default function LiveRoom({
         name: nickname,
         stack,
         bet: player?.streetCommitted ?? 0,
+        isViewer: seat === yourSeat,
         hasCards: !!player && !player.folded && (!summary || !!cards),
         cards: cards ?? undefined,
       };
@@ -164,10 +187,19 @@ export default function LiveRoom({
               <h3>Hand {handNumber}</h3>
               <p>
                 Board:{' '}
-                {hand.board.length ? hand.board.map(cardText).join(' ') : 'No community cards'}
+                {visibleBoard.length ? visibleBoard.map(cardText).join(' ') : 'No community cards'}
               </p>
-              <p>Your cards: {hand.yourCards?.map(cardText).join(' ') ?? 'Not in this hand'}</p>
-              {summary ? (
+              <p>
+                Your cards:{' '}
+                {hand.yourCards
+                  ? animation?.dealMs
+                    ? 'Dealing…'
+                    : hand.yourCards.map(cardText).join(' ')
+                  : 'Not in this hand'}
+              </p>
+              {animation ? (
+                <p role="status">{animation.dealMs ? 'Dealing cards…' : 'Revealing cards…'}</p>
+              ) : summary ? (
                 <>
                   {hand.settlement?.pots.flatMap((pot, index) =>
                     pot.awards.map(({ seat, amount }) => (

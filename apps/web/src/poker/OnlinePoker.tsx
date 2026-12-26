@@ -69,7 +69,7 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
       {roomId ? (
         snapshot ? (
           <Suspense fallback={<p className="online-notice">Loading table…</p>}>
-            <LiveRoom roomId={roomId} view={snapshot} connected={connected} send={send} />
+            <LiveRoom roomId={roomId} {...snapshot} connected={connected} send={send} />
           </Suspense>
         ) : (
           <p className="online-notice" role="status">

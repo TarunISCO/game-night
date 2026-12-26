@@ -4,9 +4,11 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useSyncExternalStore,
   type ReactNode,
   type RefObject,
 } from 'react';
+import type { PokerCardAnimation } from '@game-night/game-poker';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
@@ -307,37 +309,37 @@ function CardMesh({ card, w }: { card?: Card; w: number }) {
   );
 }
 
-interface DealtCardProps {
+interface AnimatedCardProps {
   card?: Card;
   w: number;
-  from: V3;
   to: V3;
   rotY: number;
-  delay: number;
-  duration?: number;
+  time: (frameSeconds: number) => number;
+  flight?: { from: V3; delay: number; duration: number };
   flipAt?: number;
+  flipDuration?: number;
 }
 
-function DealtCard({
+function AnimatedCard({
   card,
   w,
-  from,
   to,
   rotY,
-  delay,
-  duration = T.dealDuration,
+  time,
+  flight,
   flipAt,
-}: DealtCardProps) {
+  flipDuration = T.flipDuration,
+}: AnimatedCardProps) {
   const ref = useRef<THREE.Group>(null);
-  const time = useHandTime();
   const spin = useMemo(() => Math.random() * 2 - 1, []);
   useFrame(({ clock }) => {
     const g = ref.current;
     if (!g) return;
     const t = time(clock.elapsedTime);
-    g.visible = t >= delay;
-    const p = easeOutCubic(clamp01((t - delay) / duration));
-    const f = flipAt === undefined ? 0 : easeInOutCubic(clamp01((t - flipAt) / T.flipDuration));
+    g.visible = !flight || t >= flight.delay;
+    const p = flight ? easeOutCubic(clamp01((t - flight.delay) / flight.duration)) : 1;
+    const f = flipAt === undefined ? 0 : easeInOutCubic(clamp01((t - flipAt) / flipDuration));
+    const from = flight?.from ?? to;
     g.position.set(
       from[0] + (to[0] - from[0]) * p,
       from[1] + (to[1] - from[1]) * p + Math.sin(Math.PI * p) * 0.45 + Math.sin(Math.PI * f) * 0.3,
@@ -351,6 +353,16 @@ function DealtCard({
       <CardMesh card={card} w={w} />
     </group>
   );
+}
+
+function DealtCard({
+  from,
+  delay,
+  duration = T.dealDuration,
+  ...props
+}: Omit<AnimatedCardProps, 'time' | 'flight'> & { from: V3; delay: number; duration?: number }) {
+  const time = useHandTime();
+  return <AnimatedCard {...props} time={time} flight={{ from, delay, duration }} />;
 }
 
 const chipGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.034, 32);
@@ -387,24 +399,26 @@ interface Key {
   at: number;
   p: V3;
 }
-/** Moves children through keyframes on the hand clock; visible only between showAt and hideAt. */
+/** Moves children through keyframes; visible only between showAt and hideAt. */
 function Mover({
   keys,
   showAt,
   hideAt = Infinity,
+  time,
   children,
 }: {
   keys: Key[];
   showAt: number;
   hideAt?: number;
+  time?: (frameSeconds: number) => number;
   children: ReactNode;
 }) {
   const ref = useRef<THREE.Group>(null);
-  const time = useHandTime();
+  const handTime = useHandTime();
   useFrame(({ clock }) => {
     const g = ref.current;
     if (!g) return;
-    const t = time(clock.elapsedTime);
+    const t = (time ?? handTime)(clock.elapsedTime);
     g.visible = t >= showAt && t < hideAt;
     let pos = keys[0]!.p;
     for (let i = 0; i < keys.length - 1; i++) {
@@ -453,6 +467,7 @@ export interface LiveTableProps {
     name: string;
     stack: number;
     bet: number;
+    isViewer: boolean;
     hasCards: boolean;
     cards?: readonly [Card, Card];
   }[];
@@ -460,6 +475,16 @@ export interface LiveTableProps {
   pot: number;
   dealer: number | null;
   active: number | null;
+  animation: (PokerCardAnimation & { startedAt: number }) | null;
+  payout: { startedAt: number; awards: readonly [index: number, amount: number][] } | null;
+}
+
+const motionQuery = '(prefers-reduced-motion: reduce)';
+const prefersReducedMotion = () => window.matchMedia(motionQuery).matches;
+function subscribeToMotionPreference(change: () => void) {
+  const query = window.matchMedia(motionQuery);
+  query.addEventListener('change', change);
+  return () => query.removeEventListener('change', change);
 }
 
 export function LiveTable3D(model: LiveTableProps) {
@@ -510,8 +535,18 @@ function LiveScene({
 }) {
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
+  const reduceMotion = useSyncExternalStore(subscribeToMotionPreference, prefersReducedMotion);
+  const animation = reduceMotion ? null : model.animation;
+  const payout = reduceMotion ? null : model.payout;
+  const time = animation ? () => (performance.now() - animation.startedAt) / 1000 : undefined;
+  const deal = (animation?.dealMs ?? 0) / 1000;
+  const board = (animation?.boardMs ?? 0) / 1000;
+  const showdown = (animation?.showdownMs ?? 0) / 1000;
+  const boardFrom = animation?.boardFrom ?? model.board.length;
   const center: V3 = [0, FELT_Y, 0];
+  const deck: V3 = [0, FELT_Y + 0.02, -d.rz * 0.6];
   const potZ = d.portrait ? 1.05 : 0.75;
+  const potChips: V3 = [-0.45, FELT_Y, potZ];
   const boardW = d.portrait ? 0.52 : 0.56;
   const anchors = new Map<string, Anchor>([['pot', { pos: [0.35, 0.2, potZ] }]]);
   for (const { index, bet } of model.seats) {
@@ -525,18 +560,54 @@ function LiveScene({
   return (
     <>
       {model.dealer !== null && <DealerButton position={buttonPosition(d, model.dealer)} />}
-      <group position={[-0.45, FELT_Y, potZ]}>
+      {time && (deal > 0 || board > 0) && (
+        <group position={deck} rotation-z={Math.PI}>
+          <CardMesh w={0.42} />
+        </group>
+      )}
+      <group position={potChips}>
         <ChipStack amount={model.pot} scale={1.2} />
       </group>
-      {model.board.map((card, i) => (
-        <group
-          key={`${card.rank}${card.suit}`}
-          position={[(i - 2) * (boardW + 0.08), FELT_Y + 0.004, -0.1]}
+      {payout?.awards.map(([index, amount]) => (
+        <Mover
+          key={index}
+          time={() => (performance.now() - payout.startedAt) / 1000}
+          showAt={0}
+          hideAt={1}
+          keys={[
+            { at: 0, p: potChips },
+            { at: 0.75, p: lerp3(seatPos(d, index), center, 0.22) },
+          ]}
         >
-          <CardMesh card={card} w={boardW} />
-        </group>
+          <ChipStack amount={amount} />
+        </Mover>
       ))}
-      {model.seats.map((seat) => {
+      {model.board.map((card, i) => {
+        const position: V3 = [(i - 2) * (boardW + 0.08), FELT_Y + 0.004, -0.1];
+        if (time && i >= boardFrom) {
+          const order = (i - boardFrom) / Math.max(1, model.board.length - boardFrom - 1);
+          const delay = deal + order * board * 0.45;
+          return (
+            <AnimatedCard
+              key={i}
+              card={card}
+              w={boardW}
+              to={position}
+              rotY={0}
+              time={time}
+              flight={{ from: deck, delay, duration: board * 0.35 }}
+              flipAt={delay + board * 0.28}
+              flipDuration={board * 0.25}
+            />
+          );
+        }
+        return (
+          <group key={i} position={position}>
+            <CardMesh card={card} w={boardW} />
+          </group>
+        );
+      })}
+      {model.seats.map((seat, i) => {
         const position = seatPos(d, seat.index);
         const [x, , z] = lerp3(position, center, seat.index === HERO ? 0.45 : 0.3);
         const angle = seatAngle(seat.index);
@@ -551,18 +622,47 @@ function LiveScene({
               ([0, 1] as const).map((k) => {
                 const card = seat.cards?.[k];
                 const offset = (k === 0 ? -1 : 1) * (seat.index === HERO ? 0.33 : 0.18);
+                const target: V3 = [
+                  x - Math.sin(angle) * offset,
+                  FELT_Y + 0.012,
+                  z + Math.cos(angle) * offset,
+                ];
+                const rotY = -angle + Math.PI / 2;
+                const w = seat.index === HERO ? 0.6 : 0.42;
+                const order = (k * model.seats.length + i) / (2 * model.seats.length - 1);
+                const delay = order * deal * 0.52;
+                const flipAt = !card
+                  ? undefined
+                  : seat.isViewer
+                    ? deal > 0
+                      ? delay + deal * 0.29
+                      : undefined
+                    : showdown > 0
+                      ? deal + board + k * showdown * 0.2
+                      : undefined;
+                if (time && (deal > 0 || flipAt !== undefined)) {
+                  return (
+                    <AnimatedCard
+                      key={k}
+                      card={card}
+                      w={w}
+                      to={target}
+                      rotY={rotY}
+                      time={time}
+                      flight={deal > 0 ? { from: deck, delay, duration: deal * 0.31 } : undefined}
+                      flipAt={flipAt}
+                      flipDuration={seat.isViewer ? deal * 0.18 : showdown * 0.75}
+                    />
+                  );
+                }
                 return (
                   <group
                     key={k}
-                    position={[
-                      x - Math.sin(angle) * offset,
-                      FELT_Y + 0.012,
-                      z + Math.cos(angle) * offset,
-                    ]}
-                    rotation-y={-angle + Math.PI / 2}
+                    position={target}
+                    rotation-y={rotY}
                     rotation-z={card ? 0 : Math.PI}
                   >
-                    <CardMesh card={card} w={seat.index === HERO ? 0.6 : 0.42} />
+                    <CardMesh card={card} w={w} />
                   </group>
                 );
               })}

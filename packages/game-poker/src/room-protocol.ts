@@ -12,6 +12,14 @@ export interface PokerRoomSettings {
   turnSeconds: number;
 }
 
+export interface PokerCardAnimation {
+  elapsedMs: number;
+  dealMs: number;
+  boardFrom: number;
+  boardMs: number;
+  showdownMs: number;
+}
+
 export interface PokerRoomView {
   table: PokerRoomSettings;
   isHost: boolean;
@@ -28,8 +36,10 @@ export interface PokerRoomView {
   handNumber: number;
   turn: number;
   paused: boolean;
+  animation: PokerCardAnimation | null;
   turnDeadline: number | null;
   resultsUntil: number | null;
+  resultsElapsedMs: number | null;
   hand: HoldemView | null;
   handNames: { seat: number; nickname: string }[];
 }
