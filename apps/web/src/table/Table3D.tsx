@@ -10,8 +10,8 @@ import {
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
-import { avatar, cardBack, cardFace, chipTop, feltTexture } from '../shared/art';
-import type { Card } from '../shared/cards';
+import { avatar, cardBack, cardFace, chipTop, feltTexture } from './art';
+import type { Card } from './cards';
 import {
   chipsFor,
   fmt,
@@ -21,15 +21,8 @@ import {
   SEAT_COUNT,
   type ChipSpec,
   type DemoHand,
-} from '../shared/demo';
-import {
-  boardTiming,
-  clamp01,
-  dealOrder,
-  easeInOutCubic,
-  easeOutCubic,
-  T,
-} from '../shared/timeline';
+} from './demo';
+import { boardTiming, clamp01, dealOrder, easeInOutCubic, easeOutCubic, T } from './timeline';
 
 type V3 = [number, number, number];
 interface Dims {
@@ -97,6 +90,42 @@ export default function Table3D({ dealId }: { dealId: number }) {
   const hand = useMemo(() => newDemoHand(), [dealId]);
   const overlayRef = useRef<HTMLDivElement>(null);
   return (
+    <TableCanvas scene={<World key={dealId} hand={hand} overlay={overlayRef} />}>
+      <div className="overlay3d" ref={overlayRef} key={dealId}>
+        {hand.seats.map((seat, i) => (
+          <div key={`seat${i}`} data-anchor={`seat${i}`}>
+            <div className={`seat3d${i === hand.active ? ' active' : ''}`}>
+              <div
+                className="avatar"
+                style={{
+                  backgroundImage: `url(${avatar(seat.name, seat.hue).toDataURL()})`,
+                  backgroundSize: 'cover',
+                }}
+              />
+              <div className="plate">
+                <div className="name">{seat.name}</div>
+                <div className="stack">{fmt(seat.stack - seat.bet)}</div>
+              </div>
+            </div>
+          </div>
+        ))}
+        {hand.seats.map((seat, i) =>
+          seat.bet ? (
+            <div key={`bet${i}`} data-anchor={`bet${i}`}>
+              <div className="bet3d">{fmt(seat.bet)}</div>
+            </div>
+          ) : null,
+        )}
+        <div data-anchor="pot">
+          <div className="pot3d" data-pot />
+        </div>
+      </div>
+    </TableCanvas>
+  );
+}
+
+function TableCanvas({ scene, children }: { scene: ReactNode; children: ReactNode }) {
+  return (
     <div style={{ position: 'absolute', inset: 0 }}>
       <Canvas shadows="percentage" dpr={[1, 2]} camera={{ fov: 40, position: [0, 7, 7] }}>
         <color attach="background" args={['#07090d']} />
@@ -137,52 +166,32 @@ export default function Table3D({ dealId }: { dealId: number }) {
             scale={[6, 2, 1]}
           />
         </Environment>
-        <World key={dealId} hand={hand} overlay={overlayRef} />
+        {scene}
       </Canvas>
-      <div className="overlay3d" ref={overlayRef} key={dealId}>
-        {hand.seats.map((seat, i) => (
-          <div key={`seat${i}`} data-anchor={`seat${i}`}>
-            <div className={`seat3d${i === hand.active ? ' active' : ''}`}>
-              <div
-                className="avatar"
-                style={{
-                  backgroundImage: `url(${avatar(seat.name, seat.hue).toDataURL()})`,
-                  backgroundSize: 'cover',
-                }}
-              />
-              <div className="plate">
-                <div className="name">{seat.name}</div>
-                <div className="stack">{fmt(seat.stack - seat.bet)}</div>
-              </div>
-            </div>
-          </div>
-        ))}
-        {hand.seats.map((seat, i) =>
-          seat.bet ? (
-            <div key={`bet${i}`} data-anchor={`bet${i}`}>
-              <div className="bet3d">{fmt(seat.bet)}</div>
-            </div>
-          ) : null,
-        )}
-        <div data-anchor="pot">
-          <div className="pot3d" data-pot />
-        </div>
-      </div>
+      {children}
     </div>
   );
 }
 
 function World({ hand, overlay }: { hand: DemoHand; overlay: RefObject<HTMLDivElement | null> }) {
-  const size = useThree((s) => s.size);
-  const portrait = size.height > size.width * 1.05;
-  const d = useMemo(() => dimsFor(portrait), [portrait]);
   const t0 = useRef<number | null>(null);
   return (
     <ClockCtx.Provider value={t0}>
+      <ResponsiveWorld>{(d) => <HandScene d={d} hand={hand} overlay={overlay} />}</ResponsiveWorld>
+    </ClockCtx.Provider>
+  );
+}
+
+function ResponsiveWorld({ children }: { children: (d: Dims) => ReactNode }) {
+  const size = useThree((s) => s.size);
+  const portrait = size.height > size.width * 1.05;
+  const d = useMemo(() => dimsFor(portrait), [portrait]);
+  return (
+    <>
       <CameraRig d={d} />
       <Table d={d} />
-      <HandScene d={d} hand={hand} overlay={overlay} />
-    </ClockCtx.Provider>
+      {children(d)}
+    </>
   );
 }
 
@@ -420,6 +429,157 @@ interface Anchor {
 }
 const projected = new THREE.Vector3();
 
+function projectAnchors(
+  root: HTMLDivElement,
+  anchors: ReadonlyMap<string, Anchor>,
+  camera: THREE.Camera,
+  size: { width: number; height: number },
+  time = 0,
+) {
+  root.querySelectorAll<HTMLElement>('[data-anchor]').forEach((el) => {
+    const a = anchors.get(el.dataset.anchor!);
+    if (!a) return;
+    projected.set(...a.pos).project(camera);
+    const x = ((projected.x + 1) / 2) * size.width;
+    const y = ((1 - projected.y) / 2) * size.height;
+    el.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+    el.style.opacity = time >= (a.showAt ?? 0) && time < (a.hideAt ?? Infinity) ? '1' : '0';
+  });
+}
+
+export interface LiveTableProps {
+  seats: readonly {
+    index: number;
+    name: string;
+    stack: number;
+    bet: number;
+    hasCards: boolean;
+    cards?: readonly [Card, Card];
+  }[];
+  board: readonly Card[];
+  pot: number;
+  dealer: number | null;
+  active: number | null;
+}
+
+export function LiveTable3D(model: LiveTableProps) {
+  const overlay = useRef<HTMLDivElement>(null);
+  return (
+    <TableCanvas
+      scene={
+        <ResponsiveWorld>
+          {(d) => <LiveScene d={d} model={model} overlay={overlay} />}
+        </ResponsiveWorld>
+      }
+    >
+      <div className="overlay3d" ref={overlay} aria-hidden="true">
+        {model.seats.map((seat) => (
+          <div key={seat.index} data-anchor={`seat${seat.index}`}>
+            <div className={`seat3d${seat.index === model.active ? ' active' : ''}`}>
+              <div className="avatar live-avatar">{seat.name.slice(0, 1).toUpperCase()}</div>
+              <div className="plate">
+                <div className="name">{seat.name}</div>
+                <div className="stack">{fmt(seat.stack)}</div>
+              </div>
+            </div>
+          </div>
+        ))}
+        {model.seats
+          .filter((seat) => seat.bet > 0)
+          .map((seat) => (
+            <div key={seat.index} data-anchor={`bet${seat.index}`}>
+              <div className="bet3d">{fmt(seat.bet)}</div>
+            </div>
+          ))}
+        <div data-anchor="pot">
+          <div className="pot3d">Pot {fmt(model.pot)}</div>
+        </div>
+      </div>
+    </TableCanvas>
+  );
+}
+
+function LiveScene({
+  d,
+  model,
+  overlay,
+}: {
+  d: Dims;
+  model: LiveTableProps;
+  overlay: RefObject<HTMLDivElement | null>;
+}) {
+  const camera = useThree((s) => s.camera);
+  const size = useThree((s) => s.size);
+  const center: V3 = [0, FELT_Y, 0];
+  const potZ = d.portrait ? 1.05 : 0.75;
+  const boardW = d.portrait ? 0.52 : 0.56;
+  const anchors = new Map<string, Anchor>([['pot', { pos: [0.35, 0.2, potZ] }]]);
+  for (const { index, bet } of model.seats) {
+    const [x, , z] = seatPos(d, index);
+    anchors.set(`seat${index}`, { pos: [x, 0.35, z] });
+    if (bet) anchors.set(`bet${index}`, { pos: [x / 2, 0.45, z / 2] });
+  }
+  useFrame(() => {
+    if (overlay.current) projectAnchors(overlay.current, anchors, camera, size);
+  });
+  return (
+    <>
+      {model.dealer !== null && <DealerButton position={buttonPosition(d, model.dealer)} />}
+      <group position={[-0.45, FELT_Y, potZ]}>
+        <ChipStack amount={model.pot} scale={1.2} />
+      </group>
+      {model.board.map((card, i) => (
+        <group
+          key={`${card.rank}${card.suit}`}
+          position={[(i - 2) * (boardW + 0.08), FELT_Y + 0.004, -0.1]}
+        >
+          <CardMesh card={card} w={boardW} />
+        </group>
+      ))}
+      {model.seats.map((seat) => {
+        const position = seatPos(d, seat.index);
+        const [x, , z] = lerp3(position, center, seat.index === HERO ? 0.45 : 0.3);
+        const angle = seatAngle(seat.index);
+        return (
+          <group key={seat.index}>
+            {seat.bet > 0 && (
+              <group position={lerp3(position, center, 0.5)}>
+                <ChipStack amount={seat.bet} />
+              </group>
+            )}
+            {seat.hasCards &&
+              ([0, 1] as const).map((k) => {
+                const card = seat.cards?.[k];
+                const offset = (k === 0 ? -1 : 1) * (seat.index === HERO ? 0.33 : 0.18);
+                return (
+                  <group
+                    key={k}
+                    position={[
+                      x - Math.sin(angle) * offset,
+                      FELT_Y + 0.012,
+                      z + Math.cos(angle) * offset,
+                    ]}
+                    rotation-y={-angle + Math.PI / 2}
+                    rotation-z={card ? 0 : Math.PI}
+                  >
+                    <CardMesh card={card} w={seat.index === HERO ? 0.6 : 0.42} />
+                  </group>
+                );
+              })}
+          </group>
+        );
+      })}
+    </>
+  );
+}
+
+function buttonPosition(d: Dims, seat: number): V3 {
+  const pos = seatPos(d, seat);
+  const base = lerp3(pos, [0, FELT_Y, 0], 0.3);
+  const length = Math.hypot(pos[0], pos[2]);
+  return [base[0] - (pos[2] / length) * 0.5, FELT_Y + 0.015, base[2] + (pos[0] / length) * 0.5];
+}
+
 function HandScene({
   d,
   hand,
@@ -458,15 +618,7 @@ function HandScene({
     const root = overlay.current;
     if (!root) return;
     const t = time(clock.elapsedTime);
-    root.querySelectorAll<HTMLElement>('[data-anchor]').forEach((el) => {
-      const a = anchors.get(el.dataset.anchor!);
-      if (!a) return;
-      projected.set(...a.pos).project(camera);
-      const x = ((projected.x + 1) / 2) * size.width;
-      const y = ((1 - projected.y) / 2) * size.height;
-      el.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
-      el.style.opacity = t >= (a.showAt ?? 0) && t < (a.hideAt ?? Infinity) ? '1' : '0';
-    });
+    projectAnchors(root, anchors, camera, size, t);
     const pot = root.querySelector<HTMLElement>('[data-pot]');
     const p = easeOutCubic(clamp01((t - (T.collectStart + T.collectDuration - 0.1)) / 0.6));
     if (pot) pot.textContent = `Pot ${fmt(Math.round(startPot + (hand.pot - startPot) * p))}`;
@@ -474,14 +626,6 @@ function HandScene({
 
   const boardW = d.portrait ? 0.52 : 0.56;
   const boardGap = boardW + 0.08;
-  const dealerSeat = seatPos(d, hand.dealer);
-  const dealerBase = lerp3(dealerSeat, center, 0.3);
-  const dl = Math.hypot(dealerSeat[0], dealerSeat[2]);
-  const dealerPos: V3 = [
-    dealerBase[0] + (-dealerSeat[2] / dl) * 0.5,
-    FELT_Y + 0.015,
-    dealerBase[2] + (dealerSeat[0] / dl) * 0.5,
-  ];
 
   return (
     <group>
@@ -491,7 +635,7 @@ function HandScene({
         </group>
       ))}
 
-      <DealerButton position={dealerPos} />
+      <DealerButton position={buttonPosition(d, hand.dealer)} />
 
       {dealOrder(hand.dealer, SEAT_COUNT).map(([seatIdx, k, order]) => {
         const sp = seatPos(d, seatIdx);

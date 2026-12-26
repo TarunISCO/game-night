@@ -14,7 +14,7 @@ Repo / working title: **game-night** (final brand name still TBD).
 | Social            | Text chat, emoji reactions, (voice post-v1), friends list, leaderboards/stats, achievements/daily rewards, spectators                                                                     |
 | Identity          | Guest nickname now; real accounts later (v1.1)                                                                                                                                            |
 | Stack             | TypeScript end-to-end: Node + **Colyseus** server, shared rules package; Python later for analytics                                                                                       |
-| Visual            | "Premium realistic 3D table" — **decide after prototyping 2.5D vs full 3D**                                                                                                               |
+| Visual            | "Premium realistic 3D table" — full 3D via React Three Fiber, chosen after comparing prototypes                                                                                           |
 | Art               | AI-generated, you review                                                                                                                                                                  |
 | Budget            | Free tiers                                                                                                                                                                                |
 | Timeline          | Playable poker in ~1–2 weeks                                                                                                                                                              |
@@ -37,19 +37,19 @@ Repo / working title: **game-night** (final brand name still TBD).
 ```
 Browser (React + Vite + TS)
   ├─ UI shell (lobby, rooms, chat, settings)  — React + Tailwind
-  ├─ Table renderer (2.5D PixiJS  OR  3D React-Three-Fiber) — chosen after prototype
+  ├─ Table renderer (React Three Fiber + three.js)
   ├─ Audio (Howler.js), animation (GSAP / framer-motion)
   └─ Colyseus client  ── WebSocket ──┐
                                      ▼
 Node server (Colyseus)
   ├─ LobbyRoom (list public/private rooms)
-  ├─ PokerRoom  → uses @game/poker engine (authoritative)
+  ├─ PokerRoom  → uses @game-night/game-poker (authoritative)
   ├─ Bots (run server-side as virtual clients)
   └─ (v1.1) Postgres via Prisma/Drizzle: users, balances, stats, achievements
 
-packages/shared
+packages/
   ├─ engine-core: GameEngine interface, deterministic state machine, RNG, seat mgmt, timers
-  └─ games/poker: pure rules (deal, betting rounds, side pots, hand evaluator, showdown)
+  └─ game-poker: pure rules (deal, betting rounds, side pots, hand evaluator, showdown)
 ```
 
 **Key principles**
@@ -80,8 +80,16 @@ Tooling: TypeScript strict, ESLint + Prettier, Vitest (rules), Playwright (E2E m
 ## 5. Poker v1 functional spec
 
 - Rooms: create (public/private + optional password), invite link, up to 8 seats, unlimited spectators.
+- The host starts the first hand. Later hands deal automatically after an eight-second results and show-cards window as soon as at least two connected, funded seats are ready.
+- If the host permanently leaves, host controls pass to the longest-seated connected player. A host who reconnects within the reservation window keeps control.
+- Host pause stops new deals; the current hand, turn timer, and results window continue normally.
+- In rooms with rebuys enabled, only players with zero chips may rebuy between hands, back to the room's buy-in. No top-ups.
+- The host can remove another seated player. A player in the current hand keeps playing and is included in settlement, then is removed before the next deal. Players outside the current hand are removed immediately. Removal revokes the seat reservation.
 - Host settings: betting structure (NL/PL/FL), blinds, buy-in min/max, rebuys on/off, tournament mode (blind level up every N minutes), turn timer (default 20s), pause/resume, kick.
 - Gameplay: dealer button, SB/BB, preflop/flop/turn/river, fold/check/call/bet/raise/all-in, min-raise rules, **side pots**, split pots, showdown with best-5 highlight, muck/show option.
+- Showdown: reveal all live hands if a live player is all-in when contested betting ends. Otherwise reveal pot winners and let other live players choose whether to show. Folded hands and the deck stay private.
+- Split each pot separately. Award leftover chips one each to tied winners clockwise from the dealer's left, and return uncalled chips separately.
+- Fixed-Limit uses the big blind as the bet size preflop and on the flop, doubling on the turn and river. Cap each street at one bet plus three raises unless only two players can still bet before the cap is reached. A cap already reached stays in effect for that street.
 - Pre-action buttons (check/fold, call any) for speed.
 - Disconnect: seat held 60s; on timeout auto-check else auto-fold; then sit-out.
 - Bots: add/remove by host; rule-based (preflop hand chart + postflop hand strength + pot odds + small randomness).
@@ -90,23 +98,24 @@ Tooling: TypeScript strict, ESLint + Prettier, Vitest (rules), Playwright (E2E m
 
 ## 6. Visual & audio design
 
-- Step 1: **Prototype both** a 2.5D (PixiJS, fixed perspective, baked lighting/shadows) and a full 3D (React-Three-Fiber, felt material, real-time lights) static table with seats, cards, chips + one deal animation. You compare on desktop + your phone, measuring look and FPS.
+- Renderer comparison complete: the owner chose full 3D (React Three Fiber, felt material, real-time lights) over the 2.5D PixiJS prototype.
+- Open the multiplayer lobby by default and keep the scripted 3D demo on a separate route.
 - Design system: dark premium palette, felt color themes, typography, motion durations, sound set.
 - AI art pipeline: generate → you review → optimize (WebP/KTX2) → record source/license in `assets/LICENSES.md`.
 - Accessibility: color-blind-safe suits (4-color deck option), reduced-motion setting, readable font sizes on mobile.
 
 ## 7. Milestones (≈ 2 weeks to playable poker)
 
-| Day   | Deliverable                                                                      |
-| ----- | -------------------------------------------------------------------------------- |
-| 1     | Repo, monorepo tooling, CI, GitHub repo (public)                                 |
-| 1–2   | **Render prototypes (2.5D vs 3D)** → you decide                                  |
-| 2–4   | Poker rules engine + hand evaluator + side pots, heavily unit-tested             |
-| 4–6   | Colyseus server: lobby, rooms, seating, timers, reconnect, hidden cards          |
-| 6–9   | Client table: chosen renderer, action bar, animations, sounds, responsive layout |
-| 9–10  | Host controls, chat/emojis, spectators, bots                                     |
-| 11–12 | Multi-client E2E tests, polish pass, deploy to free hosting                      |
-| 13–14 | Friends playtest → bug fixes & tuning                                            |
+| Day   | Deliverable                                                                  |
+| ----- | ---------------------------------------------------------------------------- |
+| 1     | Repo, monorepo tooling, CI, GitHub repo (public)                             |
+| 1–2   | Renderer comparison complete: full 3D chosen and promoted                    |
+| 2–4   | Poker rules engine + hand evaluator + side pots, heavily unit-tested         |
+| 4–6   | Colyseus server: lobby, rooms, seating, timers, reconnect, hidden cards      |
+| 6–9   | Client table: 3D renderer, action bar, animations, sounds, responsive layout |
+| 9–10  | Host controls, chat/emojis, spectators, bots                                 |
+| 11–12 | Multi-client E2E tests, polish pass, deploy to free hosting                  |
+| 13–14 | Friends playtest → bug fixes & tuning                                        |
 
 **Roadmap after v1**
 
@@ -126,13 +135,12 @@ Tooling: TypeScript strict, ESLint + Prettier, Vitest (rules), Playwright (E2E m
 - **Gambling**: chips have no cash value and can't be bought/withdrawn → keep it that way; add a "no real money" notice. If you ever sell chips, legal review is required.
 - **IP**: "UNO", "Monopoly", "Scrabble", "Secret Hitler" are trademarks/copyrighted designs → ship with original names/themes/art (e.g., "Color Clash", "Property Tycoon"). Secret Hitler is CC BY-NC-SA: non-commercial with attribution only; an original theme is safer.
 - **Cheating among friends**: server-authoritative + hidden info filtering; no client-side deck.
-- **Mobile performance** (driver of the 2.5D vs 3D choice).
+- **Mobile performance**: test the 3D table on real phones in portrait and landscape.
 - **Free hosting sleep/limits**.
 
 ## 10. Open questions (to decide later, not assumed)
 
 - Brand name, logo, domain.
-- Final renderer (after prototype).
 - Exact hosting provider (at deploy time).
 - Achievement list, cosmetic catalog, leaderboard metrics (v1.1).
 - Which game comes second.

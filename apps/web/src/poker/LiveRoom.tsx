@@ -1,0 +1,311 @@
+import type {
+  Card,
+  HoldemAction,
+  LegalHoldemAction,
+  PokerRoomAction,
+  PokerRoomView,
+} from '@game-night/game-poker';
+import { useEffect, useState } from 'react';
+import { fmt, SEAT_COUNT } from '../table/demo';
+import { rankLabel, SUIT_SYMBOL } from '../table/cards';
+import { LiveTable3D, type LiveTableProps } from '../table/Table3D';
+import { limits } from './labels';
+import { inviteHash } from './usePoker';
+
+const cardText = (card: Card) => `${rankLabel(card.rank)}${SUIT_SYMBOL[card.suit]}`;
+
+export default function LiveRoom({
+  roomId,
+  view,
+  connected,
+  send,
+}: {
+  roomId: string;
+  view: PokerRoomView;
+  connected: boolean;
+  send: (type: string, payload?: unknown) => void;
+}) {
+  const { table, seats, yourSeat, hand, handNumber, turn, turnDeadline, resultsUntil, paused } =
+    view;
+  const summary = hand?.street === 'complete';
+  const seated = seats.filter(({ connected, stack }) => connected && stack > 0).length;
+  const nickname = (seat: number) =>
+    view.handNames.find((p) => p.seat === seat)?.nickname ?? `Seat ${seat + 1}`;
+  const visualSeats = hand
+    ? hand.players.map((player) => ({ ...player, nickname: nickname(player.seat) }))
+    : seats;
+  const relative = (seat: number) => (seat - (yourSeat ?? 0) + SEAT_COUNT) % SEAT_COUNT;
+  const model: LiveTableProps = {
+    board: hand?.board ?? [],
+    pot: hand?.pot ?? 0,
+    dealer: hand ? relative(hand.dealerSeat) : null,
+    active: hand?.actingSeat != null ? relative(hand.actingSeat) : null,
+    seats: visualSeats.map(({ seat, nickname, stack }) => {
+      const player = hand?.players.find((p) => p.seat === seat);
+      const cards =
+        (seat === yourSeat ? hand?.yourCards : null) ??
+        hand?.showdown.find((p) => p.seat === seat)?.holeCards;
+      return {
+        index: relative(seat),
+        name: nickname,
+        stack,
+        bet: player?.streetCommitted ?? 0,
+        hasCards: !!player && !player.folded && (!summary || !!cards),
+        cards: cards ?? undefined,
+      };
+    }),
+  };
+  const invite = new URL(inviteHash(roomId), window.location.href).href;
+
+  function act(action: HoldemAction) {
+    const payload: PokerRoomAction = { handNumber, turn, action };
+    send('act', payload);
+  }
+
+  return (
+    <main className="live-room">
+      <div className="live-heading">
+        <div>
+          <p className="eyebrow">
+            {limits[table.limit]} · {table.smallBlind}/{table.bigBlind}
+          </p>
+          <h2>{table.name}</h2>
+        </div>
+        <label className="invite-field">
+          Invite link
+          <input readOnly value={invite} onFocus={(event) => event.currentTarget.select()} />
+        </label>
+      </div>
+      <div className="live-layout">
+        <div className="table-host live-table">
+          <LiveTable3D {...model} />
+        </div>
+        <aside className="online-panel room-details">
+          {!connected && <p role="status">Reconnecting to the table…</p>}
+          {paused && (
+            <p role="status">
+              {hand && !summary ? 'The next hand is paused.' : 'Dealing is paused.'}
+            </p>
+          )}
+          {view.isHost && (
+            <button
+              className="btn secondary"
+              disabled={!connected}
+              onClick={() => send('set-pause', { paused: !paused })}
+            >
+              {paused
+                ? 'Resume dealing'
+                : hand && !summary
+                  ? 'Pause after this hand'
+                  : 'Pause dealing'}
+            </button>
+          )}
+          <h3>{yourSeat === null ? 'Choose a seat' : `You are in seat ${yourSeat + 1}`}</h3>
+          {seats.some(({ seat, kickPending }) => seat === yourSeat && kickPending) && (
+            <p role="status">The host will remove you after this hand.</p>
+          )}
+          {view.canRebuy && (
+            <button className="btn secondary" disabled={!connected} onClick={() => send('rebuy')}>
+              Rebuy {fmt(table.buyIn)} chips
+            </button>
+          )}
+          <ol className="seat-list">
+            {Array.from({ length: SEAT_COUNT }, (_, seat) => {
+              const entry = seats.find((p) => p.seat === seat);
+              const afterHand = hand && !summary && hand.players.some((p) => p.seat === seat);
+              return (
+                <li key={seat}>
+                  {entry ? (
+                    <>
+                      <span>
+                        {seat + 1}. {entry.nickname}
+                        {seat === yourSeat ? ' (you)' : ''} · {fmt(entry.stack)}
+                        {entry.connected ? '' : ' · away'}
+                        {entry.kickPending ? ' · removal queued' : ''}
+                      </span>
+                      {view.isHost && seat !== yourSeat && !entry.kickPending && (
+                        <button
+                          className="btn secondary"
+                          disabled={!connected}
+                          aria-label={`Remove ${entry.nickname} from seat ${seat + 1}${afterHand ? ' after this hand' : ''}`}
+                          onClick={() => send('kick', { seat, seatedOrder: entry.seatedOrder })}
+                        >
+                          {afterHand ? 'Remove after hand' : 'Remove'}
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <button
+                      className="btn secondary"
+                      disabled={!connected || yourSeat !== null}
+                      onClick={() => send('sit', { seat })}
+                    >
+                      Sit in seat {seat + 1}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+          {handNumber === 0 &&
+            (view.isHost ? (
+              <button
+                className="btn"
+                disabled={!connected || seated < 2 || paused}
+                onClick={() => send('start')}
+              >
+                Start first hand
+              </button>
+            ) : (
+              !paused && <p>Waiting for the host to deal.</p>
+            ))}
+          {hand && (
+            <div className="hand-info">
+              <h3>Hand {handNumber}</h3>
+              <p>
+                Board:{' '}
+                {hand.board.length ? hand.board.map(cardText).join(' ') : 'No community cards'}
+              </p>
+              <p>Your cards: {hand.yourCards?.map(cardText).join(' ') ?? 'Not in this hand'}</p>
+              {summary ? (
+                <>
+                  {hand.settlement?.pots.flatMap((pot, index) =>
+                    pot.awards.map(({ seat, amount }) => (
+                      <p key={`${index}:${seat}`}>
+                        {nickname(seat)} won {fmt(amount)} chips
+                        {index ? ` from side pot ${index}` : ''}.
+                      </p>
+                    )),
+                  )}
+                  {hand.settlement?.refunds.map(({ seat, amount }) => (
+                    <p key={seat}>
+                      {fmt(amount)} uncalled chips returned to {nickname(seat)}.
+                    </p>
+                  ))}
+                  {hand.showdown.map(({ seat, holeCards, category }) => (
+                    <p key={seat}>
+                      {nickname(seat)} showed {holeCards.map(cardText).join(' ')} (
+                      {category.replaceAll('-', ' ')}).
+                    </p>
+                  ))}
+                  {hand.canShowCards && (
+                    <button
+                      className="btn secondary"
+                      disabled={!connected}
+                      onClick={() => send('show-cards', { handNumber })}
+                    >
+                      Show my cards
+                    </button>
+                  )}
+                  {resultsUntil !== null ? (
+                    <p>
+                      Results window: <Countdown key={resultsUntil} deadline={resultsUntil} />
+                    </p>
+                  ) : (
+                    !paused && <p>Waiting for two ready players.</p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p>Pot: {fmt(hand.pot)} chips</p>
+                  {hand.actingSeat !== null && (
+                    <p>
+                      {hand.actingSeat === yourSeat
+                        ? 'Your turn'
+                        : `${nickname(hand.actingSeat)} to act`}
+                      {turnDeadline !== null && (
+                        <>
+                          {' '}
+                          · <Countdown key={turnDeadline} deadline={turnDeadline} />
+                        </>
+                      )}
+                    </p>
+                  )}
+                  {hand.legalActions.length > 0 && (
+                    <ActionBar
+                      key={`${handNumber}:${turn}`}
+                      actions={hand.legalActions}
+                      connected={connected}
+                      act={act}
+                    />
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </aside>
+      </div>
+    </main>
+  );
+}
+
+function Countdown({ deadline }: { deadline: number }) {
+  const remaining = () => Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+  const [seconds, setSeconds] = useState(remaining);
+  useEffect(() => {
+    const interval = window.setInterval(
+      () => setSeconds(Math.max(0, Math.ceil((deadline - Date.now()) / 1000))),
+      200,
+    );
+    return () => window.clearInterval(interval);
+  }, [deadline]);
+  return <>{seconds}s</>;
+}
+
+function ActionBar({
+  actions,
+  connected,
+  act,
+}: {
+  actions: readonly LegalHoldemAction[];
+  connected: boolean;
+  act: (action: HoldemAction) => void;
+}) {
+  const raise = actions.find((option) => option.type === 'raise-to');
+  const [amount, setAmount] = useState(String(raise?.min ?? ''));
+  return (
+    <div className="action-bar">
+      {actions.map((option) =>
+        option.type === 'raise-to' ? null : (
+          <button
+            key={option.type}
+            className="btn secondary"
+            disabled={!connected}
+            onClick={() => act({ type: option.type })}
+          >
+            {option.type === 'call'
+              ? `Call ${fmt(option.amount)}`
+              : option.type === 'check'
+                ? 'Check'
+                : 'Fold'}
+          </button>
+        ),
+      )}
+      {raise && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            act({ type: 'raise-to', amount: Number(amount) });
+          }}
+        >
+          {raise.min !== raise.max && (
+            <label>
+              Raise to
+              <input
+                type="number"
+                min={raise.min}
+                max={raise.max}
+                value={amount}
+                onChange={(event) => setAmount(event.target.value)}
+                required
+              />
+            </label>
+          )}
+          <button className="btn" disabled={!connected}>
+            {raise.min === raise.max ? `Raise to ${fmt(raise.min)}` : 'Raise'}
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}

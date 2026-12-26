@@ -1,0 +1,48 @@
+import type { BettingLimit, HoldemAction } from './hand.js';
+import type { HoldemView } from './view.js';
+
+export interface PokerRoomSettings {
+  name: string;
+  inviteOnly: boolean;
+  limit: BettingLimit;
+  buyIn: number;
+  rebuys: boolean;
+  smallBlind: number;
+  bigBlind: number;
+  turnSeconds: number;
+}
+
+export interface PokerRoomView {
+  table: PokerRoomSettings;
+  isHost: boolean;
+  yourSeat: number | null;
+  canRebuy: boolean;
+  seats: {
+    seat: number;
+    nickname: string;
+    connected: boolean;
+    stack: number;
+    seatedOrder: number;
+    kickPending: boolean;
+  }[];
+  handNumber: number;
+  turn: number;
+  paused: boolean;
+  turnDeadline: number | null;
+  resultsUntil: number | null;
+  hand: HoldemView | null;
+  handNames: { seat: number; nickname: string }[];
+}
+
+export interface PokerRoomAction {
+  handNumber: number;
+  turn: number;
+  action: HoldemAction;
+}
+
+export interface PokerRoomListing {
+  roomId: string;
+  clients: number;
+  locked: boolean;
+  metadata?: Pick<PokerRoomSettings, 'name' | 'buyIn' | 'limit'>;
+}

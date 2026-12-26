@@ -1,42 +1,36 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { FpsMeter } from './proto/shared/FpsMeter';
+import { lazy, Suspense, useSyncExternalStore, useState } from 'react';
+import { FpsMeter } from './table/FpsMeter';
 
-const Table25D = lazy(() => import('./proto/table25d/Table25D'));
-const Table3D = lazy(() => import('./proto/table3d/Table3D'));
+const Table3D = lazy(() => import('./table/Table3D'));
+const OnlinePoker = lazy(() => import('./poker/OnlinePoker'));
 
-type Route = 'home' | '25d' | '3d';
-const parse = (): Route => {
-  const h = window.location.hash.replace('#/', '');
-  return h === '25d' || h === '3d' ? h : 'home';
-};
+function subscribeHash(change: () => void) {
+  window.addEventListener('hashchange', change);
+  return () => window.removeEventListener('hashchange', change);
+}
 
 export function App() {
-  const [route, setRoute] = useState<Route>(parse);
+  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash);
+  if (hash === '#/demo' || hash === '#/3d') return <Demo />;
+  const invite = /^#\/room\/([a-zA-Z0-9_-]+)$/.exec(hash)?.[1] ?? null;
+  return (
+    <Suspense fallback={<p className="online-notice">Loading lobby…</p>}>
+      <OnlinePoker invite={invite} />
+    </Suspense>
+  );
+}
+
+function Demo() {
   const [dealId, setDealId] = useState(0);
-
-  useEffect(() => {
-    const onHash = () => setRoute(parse());
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, []);
-
-  if (route === 'home') return <Home />;
 
   return (
     <div className="stage">
       <header className="topbar">
-        <a className="brand" href="#/">
-          Game Night
-        </a>
-        <nav className="tabs">
-          <a className={route === '25d' ? 'active' : ''} href="#/25d">
-            2.5D
-          </a>
-          <a className={route === '3d' ? 'active' : ''} href="#/3d">
-            3D
-          </a>
-        </nav>
+        <h1 className="brand">Game Night</h1>
         <div className="spacer" />
+        <a className="btn secondary" href="#/">
+          Poker lobby
+        </a>
         <FpsMeter />
         <button className="btn" onClick={() => setDealId((d) => d + 1)}>
           Deal again
@@ -44,40 +38,9 @@ export function App() {
       </header>
       <main className="table-host">
         <Suspense fallback={<div className="loading">Loading table…</div>}>
-          {route === '25d' ? <Table25D dealId={dealId} /> : <Table3D dealId={dealId} />}
+          <Table3D dealId={dealId} />
         </Suspense>
       </main>
-    </div>
-  );
-}
-
-function Home() {
-  return (
-    <div className="home">
-      <h1>Game Night</h1>
-      <p className="sub">Table renderer prototypes — compare look, feel and smoothness.</p>
-      <div className="choices">
-        <a className="choice" href="#/25d">
-          <span className="tag">Option A</span>
-          <h2>2.5D table</h2>
-          <p>
-            PixiJS (WebGL 2D). Fixed camera angle with baked lighting and shadows. Lightweight and
-            very smooth on phones.
-          </p>
-        </a>
-        <a className="choice" href="#/3d">
-          <span className="tag">Option B</span>
-          <h2>Full 3D table</h2>
-          <p>
-            Three.js via React-Three-Fiber. Real lights, shadows and materials. Most premium look,
-            heavier on GPU and battery.
-          </p>
-        </a>
-      </div>
-      <p className="hint">
-        Compare on desktop <em>and</em> your phone (same Wi-Fi: open the “Network” URL printed by
-        the dev server). Watch the FPS badge and try portrait + landscape.
-      </p>
     </div>
   );
 }

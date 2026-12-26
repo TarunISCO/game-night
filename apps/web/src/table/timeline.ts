@@ -1,4 +1,4 @@
-/** Shared animation timeline (seconds) so both prototypes feel identical. */
+/** Timing (in seconds) for the staged table demo. */
 export const T = {
   dealStart: 0.2,
   dealStagger: 0.08,

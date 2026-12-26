@@ -19,7 +19,7 @@ export function rankLabel(rank: string): string {
   return rank === 'T' ? '10' : rank;
 }
 
-// Prototype only: the real game shuffles on the server with crypto RNG.
+// Demo only: the real game shuffles on the server with crypto RNG.
 export function shuffledDeck(): Card[] {
   const deck = RANKS.flatMap((rank) => SUITS.map((suit) => ({ rank, suit })));
   for (let i = deck.length - 1; i > 0; i--) {

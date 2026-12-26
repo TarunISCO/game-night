@@ -3,37 +3,49 @@
 Browser-based table & board games to play online with friends — starting with Texas Hold'em.
 Play chips only; no real money.
 
-> Status: render prototypes (2.5D vs 3D) ready for review. See [docs/HANDOFF.md](docs/HANDOFF.md) and [docs/PLAN.md](docs/PLAN.md).
+> Status: the browser lobby and live 3D poker table are connected. See [docs/HANDOFF.md](docs/HANDOFF.md) and [docs/PLAN.md](docs/PLAN.md) for what's next.
 
 ## Stack
 
 - TypeScript end-to-end, pnpm monorepo
-- Client: React 19 + Vite; table rendering via PixiJS (2.5D) or React-Three-Fiber (3D) — being decided
-- Server (upcoming): Node + Colyseus, server-authoritative shared rules engine
+- Client: React 19 + Vite; 3D table rendering via React Three Fiber and three.js
+- Server: Node + Colyseus, server-authoritative shared rules engine
 
 ## Getting started
 
 Requirements: Node 22+, pnpm 9.
 
+Install with `pnpm install`, then start the multiplayer server:
+
 ```bash
-pnpm install
-pnpm dev        # http://localhost:5173 — also prints a Network URL for testing on your phone
+pnpm --filter @game-night/server... build
+pnpm --filter @game-night/server start
 ```
 
-| Script           | What it does                    |
-| ---------------- | ------------------------------- |
-| `pnpm dev`       | Run the web app with hot reload |
-| `pnpm build`     | Typecheck + production build    |
-| `pnpm lint`      | ESLint                          |
-| `pnpm typecheck` | TypeScript checks               |
-| `pnpm test`      | Unit tests (once packages land) |
-| `pnpm format`    | Prettier                        |
+In another terminal, run `pnpm dev`. Open `http://localhost:5173`, choose a nickname, and create a table. Open the invite link in another browser tab or on a phone using Vite's Network URL. Take two seats, then select **Start first hand** on the host tab.
+
+The host can remove another seated player. **Remove after hand** lets that player finish the current hand, then closes their connection and frees their seat.
+
+The server listens on `127.0.0.1:2567` by default (`HOST` and `PORT` override this). The local Vite proxy forwards matchmaking and WebSocket traffic to that address. To deploy separately, set `VITE_GAME_SERVER_URL` at web build time or serve the server behind the same-origin `/poker-server` prefix.
+
+The **3D demo** link opens the scripted table without needing the server.
+
+| Script           | What it does                      |
+| ---------------- | --------------------------------- |
+| `pnpm dev`       | Run the web app with hot reload   |
+| `pnpm build`     | Typecheck + production build      |
+| `pnpm lint`      | ESLint                            |
+| `pnpm typecheck` | TypeScript checks                 |
+| `pnpm test`      | Unit and server integration tests |
+| `pnpm format`    | Prettier                          |
 
 ## Layout
 
 ```
-apps/web        React client (prototypes live in src/proto/)
-apps/server     Colyseus game server (upcoming)
-packages/       Shared engine + game rules (upcoming)
+apps/web        React client (3D table lives in src/table/)
+apps/server     Colyseus lobby and poker rooms
+packages/
+  engine-core/  Shared game contract and Node-only shuffle
+  game-poker/   Pure Hold'em betting, hand evaluation, and pot settlement
 docs/           Plan and handoff notes
 ```

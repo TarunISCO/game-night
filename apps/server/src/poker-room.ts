@@ -1,0 +1,450 @@
+import { randomInt } from 'node:crypto';
+import { CloseCode, Room, ServerError, type Client } from '@colyseus/core';
+import { shuffleForServer } from '@game-night/engine-core/server';
+import {
+  createHoldemDeck,
+  holdemEngine,
+  showHoldemCards,
+  type HoldemAction,
+  type HoldemHand,
+  type PokerRoomSettings,
+  type PokerRoomView,
+} from '@game-night/game-poker';
+import { z } from 'zod';
+
+const RECONNECT_SECONDS = 60;
+const RESULTS_MS = 8_000;
+const MAX_SEATS = 8;
+const chips = z
+  .int()
+  .positive()
+  .max(Math.floor(Number.MAX_SAFE_INTEGER / MAX_SEATS));
+const creatorProof = z.string().regex(/^[0-9a-f]{32}$/);
+const roomOptions = z
+  .object({
+    name: z.string().trim().min(1).max(48),
+    creatorToken: creatorProof,
+    inviteOnly: z.boolean(),
+    limit: z.enum(['no-limit', 'pot-limit', 'fixed-limit']),
+    buyIn: chips,
+    rebuys: z.boolean().default(false),
+    smallBlind: chips,
+    bigBlind: chips,
+    turnSeconds: z.int().min(1).max(2_147_483).default(20),
+  })
+  .refine(({ smallBlind, bigBlind, buyIn }) => smallBlind <= bigBlind && bigBlind <= buyIn, {
+    message: 'Blinds must be in order and no greater than the buy-in',
+  });
+const joinOptions = z.object({
+  nickname: z.string().trim().min(1).max(24),
+  creatorToken: creatorProof.optional(),
+});
+const seatPayload = z.object({
+  seat: z
+    .int()
+    .min(0)
+    .max(MAX_SEATS - 1),
+});
+const actionPayload = z.object({
+  handNumber: z.int().positive(),
+  turn: z.int().positive(),
+  action: z.discriminatedUnion('type', [
+    z.object({ type: z.literal('check') }),
+    z.object({ type: z.literal('fold') }),
+    z.object({ type: z.literal('call') }),
+    z.object({ type: z.literal('raise-to'), amount: z.int().positive() }),
+  ]),
+});
+const showPayload = z.object({ handNumber: z.int().positive() });
+const pausePayload = z.object({ paused: z.boolean() });
+const kickPayload = seatPayload.extend({ seatedOrder: z.int().positive() });
+
+interface Member {
+  nickname: string;
+  connected: boolean;
+  departed: boolean;
+  seat: number | null;
+  stack: number;
+  seatedOrder: number | null;
+  reconnect?: ReturnType<Room['allowReconnection']>;
+}
+
+export class PokerRoom extends Room {
+  patchRate = null;
+  maxMessagesPerSecond = 20;
+  private settings!: PokerRoomSettings;
+  private creatorToken: string | undefined;
+  private host: string | undefined;
+  private seatingOrder = 0;
+  private readonly members = new Map<string, Member>();
+  private readonly handSeats = new Map<number, string>();
+  private readonly pendingKicks = new Set<string>();
+  private handNames: PokerRoomView['handNames'] = [];
+  private hand: HoldemHand | null = null;
+  private handNumber = 0;
+  private turn = 0;
+  private paused = false;
+  private turnDeadline: number | null = null;
+  private resultsUntil: number | null = null;
+  private timer?: ReturnType<Room['clock']['setTimeout']>;
+
+  async onCreate(options: unknown) {
+    const parsed = roomOptions.safeParse(options);
+    if (!parsed.success) throw new ServerError(400, parsed.error.issues[0]!.message);
+    const { creatorToken, ...settings } = parsed.data;
+    this.creatorToken = creatorToken;
+    this.settings = settings;
+    await this.setMatchmaking({
+      private: settings.inviteOnly,
+      metadata: { name: settings.name, limit: settings.limit, buyIn: settings.buyIn },
+    });
+    this.onMessage('get-view', (client) => this.sendView(client));
+    this.onMessage('sit', (client, payload: unknown) => {
+      const seat = seatPayload.safeParse(payload);
+      const member = this.members.get(client.sessionId);
+      if (!seat.success || !member || member.seat !== null) {
+        return this.reject(client, 'Choose an available seat');
+      }
+      if ([...this.members.values()].some((p) => p.seat === seat.data.seat)) {
+        return this.reject(client, 'That seat is taken');
+      }
+      member.seat = seat.data.seat;
+      member.stack = this.settings.buyIn;
+      member.seatedOrder = ++this.seatingOrder;
+      this.appointHost();
+      this.dealIfReady();
+      this.publish();
+    });
+    this.onMessage('start', (client) => {
+      if (this.host !== client.sessionId || this.handNumber !== 0) {
+        return this.reject(client, 'Only the host can start the first hand');
+      }
+      if (this.paused) return this.reject(client, 'Resume dealing before starting the hand');
+      if (!this.dealIfReady(true)) return this.reject(client, 'Two seated players are needed');
+      this.publish();
+    });
+    this.onMessage('set-pause', (client, payload: unknown) => {
+      if (this.host !== client.sessionId) {
+        return this.reject(client, 'Only the host can pause or resume dealing');
+      }
+      const update = pausePayload.safeParse(payload);
+      if (!update.success) return this.reject(client, 'Invalid pause setting');
+      this.paused = update.data.paused;
+      if (!this.paused) this.dealIfReady();
+      this.publish();
+    });
+    this.onMessage('rebuy', (client) => {
+      const member = this.members.get(client.sessionId);
+      if (!this.canRebuy(member)) {
+        return this.reject(
+          client,
+          'Rebuys are only available at zero chips between hands in this room',
+        );
+      }
+      member.stack = this.settings.buyIn;
+      this.dealIfReady();
+      this.publish();
+    });
+    this.onMessage('kick', (client, payload: unknown) => {
+      if (this.host !== client.sessionId) {
+        return this.reject(client, 'Only the host can remove a player');
+      }
+      const requested = kickPayload.safeParse(payload);
+      if (!requested.success) return this.reject(client, 'Choose a seated player to remove');
+      const { seat, seatedOrder } = requested.data;
+      const target = [...this.members].find(
+        ([, p]) => p.seat === seat && p.seatedOrder === seatedOrder,
+      );
+      if (!target || target[0] === client.sessionId || target[1].departed) {
+        return this.reject(client, 'That player cannot be removed');
+      }
+      const [id] = target;
+      if (this.hand && this.hand.street !== 'complete' && this.handSeats.get(seat) === id) {
+        this.pendingKicks.add(id);
+      } else {
+        this.removePlayer(id);
+      }
+      this.publish();
+    });
+    this.onMessage('act', (client, payload: unknown) => {
+      const parsedAction = actionPayload.safeParse(payload);
+      if (!parsedAction.success) return this.reject(client, 'Invalid action');
+      const { handNumber, turn, action } = parsedAction.data;
+      const seat = this.handSeat(client);
+      if (seat === undefined || handNumber !== this.handNumber || turn !== this.turn) {
+        return this.reject(client, 'That turn is no longer available');
+      }
+      try {
+        this.apply(seat, action);
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        return this.reject(client, error.message);
+      }
+      this.afterAction();
+    });
+    this.onMessage('show-cards', (client, payload: unknown) => {
+      const show = showPayload.safeParse(payload);
+      const seat = this.handSeat(client);
+      if (
+        !show.success ||
+        show.data.handNumber !== this.handNumber ||
+        seat === undefined ||
+        !this.hand ||
+        !this.inResultsWindow()
+      ) {
+        return this.reject(client, 'The show-cards window is closed');
+      }
+      try {
+        this.hand = showHoldemCards(this.hand, seat);
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        return this.reject(client, error.message);
+      }
+      this.publish();
+    });
+  }
+
+  onJoin(client: Client, options: unknown) {
+    const joined = joinOptions.safeParse(options);
+    if (!joined.success) throw new ServerError(400, 'A nickname is required');
+    if (this.creatorToken && joined.data.creatorToken === this.creatorToken) {
+      this.host = client.sessionId;
+      this.creatorToken = undefined;
+    }
+    this.members.set(client.sessionId, {
+      nickname: joined.data.nickname,
+      connected: true,
+      departed: false,
+      seat: null,
+      stack: 0,
+      seatedOrder: null,
+    });
+    this.publish();
+  }
+
+  onDrop(client: Client) {
+    const member = this.members.get(client.sessionId);
+    if (!member) return;
+    member.connected = false;
+    member.reconnect = this.allowReconnection(client, RECONNECT_SECONDS);
+    this.publish();
+  }
+
+  onReconnect(client: Client) {
+    const member = this.members.get(client.sessionId);
+    if (!member) throw new Error('Reconnection has no reserved member');
+    member.connected = true;
+    member.reconnect = undefined;
+    this.appointHost();
+    this.dealIfReady();
+    this.publish();
+  }
+
+  onLeave(client: Client) {
+    const member = this.members.get(client.sessionId);
+    if (!member) return;
+    member.connected = false;
+    member.departed = true;
+    this.pendingKicks.delete(client.sessionId);
+    this.releaseHost(client.sessionId);
+    const ownsLiveHand = this.hand?.street !== 'complete' && this.handSeat(client) !== undefined;
+    if (!ownsLiveHand) this.members.delete(client.sessionId);
+    if (
+      ownsLiveHand &&
+      this.hand &&
+      this.hand.street !== 'complete' &&
+      this.hand.actingSeat === member.seat
+    ) {
+      this.applyTimeout();
+      this.afterAction();
+      return;
+    }
+    this.publish();
+  }
+
+  private appointHost() {
+    if (this.host !== undefined || this.creatorToken !== undefined) return;
+    let earliest = Infinity;
+    for (const [id, member] of this.members) {
+      if (member.connected && member.seatedOrder !== null && member.seatedOrder < earliest) {
+        earliest = member.seatedOrder;
+        this.host = id;
+      }
+    }
+  }
+
+  private releaseHost(id: string) {
+    if (this.host !== id) return;
+    this.host = undefined;
+    this.appointHost();
+  }
+
+  private handSeat(client: Client): number | undefined {
+    const seat = this.members.get(client.sessionId)?.seat;
+    return seat != null && this.handSeats.get(seat) === client.sessionId ? seat : undefined;
+  }
+
+  private canRebuy(member: Member | undefined): member is Member {
+    return (
+      this.settings.rebuys &&
+      this.hand?.street === 'complete' &&
+      !!member &&
+      member.seat !== null &&
+      member.stack === 0
+    );
+  }
+
+  private removePlayer(id: string) {
+    const member = this.members.get(id);
+    this.members.delete(id);
+    this.pendingKicks.delete(id);
+    this.releaseHost(id);
+    member?.reconnect?.reject(new Error('Removed by the host'));
+    this.clients.get(id)?.leave(CloseCode.CONSENTED, 'Removed by the host');
+  }
+
+  private dealIfReady(hostStarting = false): boolean {
+    if (this.paused) return false;
+    if (
+      !hostStarting &&
+      (!this.hand || this.hand.street !== 'complete' || this.inResultsWindow())
+    ) {
+      return false;
+    }
+    const players = [...this.members]
+      .flatMap(([id, p]) =>
+        p.connected && !p.departed && p.seat !== null && p.stack > 0
+          ? [{ id, seat: p.seat, stack: p.stack, nickname: p.nickname }]
+          : [],
+      )
+      .sort((a, b) => a.seat - b.seat);
+    if (players.length < 2) return false;
+    const previousButton = this.hand?.dealerSeat;
+    const dealer =
+      previousButton === undefined
+        ? players[randomInt(players.length)]!
+        : (players.find((p) => p.seat > previousButton) ?? players[0]!);
+    const { smallBlind, bigBlind, limit } = this.settings;
+    this.hand = holdemEngine.setup({
+      players,
+      dealerSeat: dealer.seat,
+      smallBlind,
+      bigBlind,
+      limit,
+      deck: shuffleForServer(createHoldemDeck()),
+    });
+    this.handSeats.clear();
+    for (const { seat, id } of players) this.handSeats.set(seat, id);
+    this.handNames = players.map(({ seat, nickname }) => ({ seat, nickname }));
+    this.handNumber++;
+    this.turn = 0;
+    this.resultsUntil = null;
+    this.schedule();
+    return true;
+  }
+
+  private inResultsWindow(): boolean {
+    return this.resultsUntil !== null && Date.now() < this.resultsUntil;
+  }
+
+  private apply(seat: number, action: HoldemAction) {
+    if (!this.hand) throw new RangeError('No hand is in progress');
+    this.hand = holdemEngine.applyAction(this.hand, seat, action);
+  }
+
+  private applyTimeout() {
+    if (!this.hand || this.hand.street === 'complete') return;
+    const seat = this.hand.actingSeat;
+    const canCheck = holdemEngine
+      .legalActions(this.hand, seat)
+      .some(({ type }) => type === 'check');
+    this.apply(seat, { type: canCheck ? 'check' : 'fold' });
+  }
+
+  private afterAction() {
+    while (this.hand && this.hand.street !== 'complete') {
+      const id = this.handSeats.get(this.hand.actingSeat);
+      if (id === undefined) throw new Error('Acting seat is missing its owner');
+      if (!this.members.get(id)?.departed) break;
+      this.applyTimeout();
+    }
+    this.schedule();
+    this.publish();
+  }
+
+  private schedule() {
+    this.timer?.clear();
+    this.timer = undefined;
+    this.turnDeadline = null;
+    if (!this.hand) return;
+    if (this.hand.street === 'complete') {
+      for (const { seat, stack } of this.hand.players) {
+        const id = this.handSeats.get(seat);
+        if (id === undefined) throw new Error('Settled seat is missing its owner');
+        const member = this.members.get(id);
+        if (member?.departed) this.members.delete(id);
+        else if (member) member.stack = stack;
+      }
+      for (const id of this.pendingKicks) this.removePlayer(id);
+      this.resultsUntil = Date.now() + RESULTS_MS;
+      this.timer = this.clock.setTimeout(() => {
+        this.resultsUntil = null;
+        this.dealIfReady();
+        this.publish();
+      }, RESULTS_MS);
+      return;
+    }
+    this.turn++;
+    const delay = this.settings.turnSeconds * 1000;
+    this.turnDeadline = Date.now() + delay;
+    this.timer = this.clock.setTimeout(() => {
+      this.applyTimeout();
+      this.afterAction();
+    }, delay);
+  }
+
+  private sendView(client: Client) {
+    const member = this.members.get(client.sessionId);
+    if (!member) return;
+    const view = this.hand ? holdemEngine.view(this.hand, this.handSeat(client)) : null;
+    const snapshot: PokerRoomView = {
+      table: this.settings,
+      isHost: this.host === client.sessionId,
+      yourSeat: member.seat,
+      canRebuy: this.canRebuy(member),
+      seats: [...this.members].flatMap(([id, p]) => {
+        if (p.seat === null || p.seatedOrder === null) return [];
+        const handPlayer =
+          view?.street !== 'complete' && this.handSeats.get(p.seat) === id
+            ? view?.players.find((participant) => participant.seat === p.seat)
+            : undefined;
+        return [
+          {
+            seat: p.seat,
+            nickname: p.nickname,
+            connected: p.connected,
+            stack: handPlayer?.stack ?? p.stack,
+            seatedOrder: p.seatedOrder,
+            kickPending: this.pendingKicks.has(id),
+          },
+        ];
+      }),
+      handNumber: this.handNumber,
+      turn: this.turn,
+      paused: this.paused,
+      turnDeadline: this.turnDeadline,
+      resultsUntil: this.resultsUntil,
+      hand: view ? { ...view, canShowCards: view.canShowCards && this.inResultsWindow() } : null,
+      handNames: this.handNames,
+    };
+    client.send('view', snapshot);
+  }
+
+  private publish() {
+    for (const client of this.clients) this.sendView(client);
+  }
+
+  private reject(client: Client, message: string) {
+    client.send('room-error', { message });
+  }
+}
