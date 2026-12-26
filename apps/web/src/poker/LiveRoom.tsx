@@ -36,7 +36,17 @@ export default function LiveRoom({
   const { table, seats, yourSeat, hand, handNumber, turn, turnDeadline, resultsUntil, paused } =
     view;
   const { animation, chipMotion, resultsElapsedMs, tournament } = view;
+  const [showdownSelection, setShowdownSelection] = useState<{
+    handNumber: number;
+    seat: number;
+  } | null>(null);
   const summary = hand?.street === 'complete';
+  const showdown = summary && !animation ? hand.showdown : [];
+  const highlightedSeat =
+    showdownSelection?.handNumber === handNumber
+      ? showdownSelection.seat
+      : hand?.settlement?.pots[0]?.awards[0]?.seat;
+  const highlighted = showdown.find(({ seat }) => seat === highlightedSeat);
   const yourPlayer = hand?.players.find((p) => p.seat === yourSeat);
   const canPreAct =
     hand?.yourCards &&
@@ -67,6 +77,7 @@ export default function LiveRoom({
   }
   const model: LiveTableProps = {
     board: hand?.board ?? [],
+    highlightedCards: highlighted?.bestFive ?? [],
     pot:
       animation && summary
         ? [...awards.values()].reduce((total, amount) => total + amount, 0)
@@ -279,12 +290,27 @@ export default function LiveRoom({
                       {fmt(amount)} uncalled chips returned to {nickname(seat)}.
                     </p>
                   ))}
-                  {hand.showdown.map(({ seat, holeCards, category }) => (
-                    <p key={seat}>
-                      {nickname(seat)} showed {holeCards.map(cardText).join(' ')} (
-                      {category.replaceAll('-', ' ')}).
+                  {showdown.length > 0 && (
+                    <div className="action-bar" role="group" aria-label="Revealed showdown hands">
+                      {showdown.map(({ seat, holeCards, category }) => (
+                        <button
+                          key={seat}
+                          className={highlighted?.seat === seat ? 'btn' : 'btn secondary'}
+                          aria-pressed={highlighted?.seat === seat}
+                          onClick={() => setShowdownSelection({ handNumber, seat })}
+                        >
+                          {nickname(seat)} (seat {seat + 1}) · {holeCards.map(cardText).join(' ')} ·{' '}
+                          {category.replaceAll('-', ' ')}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {highlighted && (
+                    <p role="status">
+                      Best five for {nickname(highlighted.seat)}:{' '}
+                      {highlighted.bestFive.map(cardText).join(' ')}
                     </p>
-                  ))}
+                  )}
                   {hand.canShowCards && (
                     <button
                       className="btn secondary"

@@ -32,6 +32,8 @@ Choose **Single-table tournament** at creation to play until one entrant has chi
 
 While waiting to act, choose **Check/Fold** or **Call Any** for your next turn in the current betting round. Call Any can call all-in; both options check if no chips are owed. Select the active choice again to cancel it. Queued choices clear when the round ends or you disconnect.
 
+At showdown, the first main-pot winner's best five cards are outlined on the table. Select another revealed hand to see its best five instead.
+
 The server listens on `127.0.0.1:2567` by default (`HOST` and `PORT` override this). The local Vite proxy forwards matchmaking and WebSocket traffic to that address. To deploy separately, set `VITE_GAME_SERVER_URL` at web build time or serve the server behind the same-origin `/poker-server` prefix. Use HTTPS and secure WebSockets for non-local deployment so credentials are protected in transit.
 
 The **3D demo** link opens the scripted table without needing the server.

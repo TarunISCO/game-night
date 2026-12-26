@@ -288,10 +288,16 @@ function Table({ d }: { d: Dims }) {
 
 const backMat = () => canvasMat(cardBack());
 
-function CardMesh({ card, w }: { card?: Card; w: number }) {
+function CardMesh({ card, w, highlighted }: { card?: Card; w: number; highlighted?: boolean }) {
   const h = w * 1.4;
   return (
     <>
+      {highlighted && (
+        <mesh rotation-x={-Math.PI / 2} position-y={0.001}>
+          <planeGeometry args={[w + 0.044, h + 0.044]} />
+          <meshBasicMaterial color="#ffcf65" toneMapped={false} />
+        </mesh>
+      )}
       {card && (
         <mesh
           rotation-x={-Math.PI / 2}
@@ -472,6 +478,7 @@ export interface LiveTableProps {
     cards?: readonly [Card, Card];
   }[];
   board: readonly Card[];
+  highlightedCards: readonly Card[];
   pot: number;
   dealer: number | null;
   active: number | null;
@@ -562,6 +569,8 @@ function LiveScene({
       ? payout.awards.reduce((total, [, amount]) => total + amount, 0)
       : banked) - sweeping;
   const boardW = d.portrait ? 0.52 : 0.56;
+  const highlighted = (card: Card) =>
+    model.highlightedCards.some(({ rank, suit }) => card.rank === rank && card.suit === suit);
   const anchors = new Map<string, Anchor>([['pot', { pos: [0.35, 0.2, potZ] }]]);
   for (const { index, bet } of model.seats) {
     const [x, , z] = seatPos(d, index);
@@ -659,7 +668,7 @@ function LiveScene({
         }
         return (
           <group key={i} position={position}>
-            <CardMesh card={card} w={boardW} />
+            <CardMesh card={card} w={boardW} highlighted={highlighted(card)} />
           </group>
         );
       })}
@@ -746,7 +755,7 @@ function LiveScene({
                     rotation-y={rotY}
                     rotation-z={card ? 0 : Math.PI}
                   >
-                    <CardMesh card={card} w={w} />
+                    <CardMesh card={card} w={w} highlighted={card && highlighted(card)} />
                   </group>
                 );
               })}
