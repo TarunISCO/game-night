@@ -92,7 +92,7 @@ Tooling: TypeScript strict, ESLint + Prettier, Vitest (rules), Playwright (E2E m
 - Showdown: reveal all live hands if a live player is all-in when contested betting ends. Otherwise reveal pot winners and let other live players choose whether to show. Folded hands and the deck stay private.
 - Split each pot separately. Award leftover chips one each to tied winners clockwise from the dealer's left, and return uncalled chips separately.
 - Fixed-Limit uses the big blind as the bet size preflop and on the flop, doubling on the turn and river. Cap each street at one bet plus three raises unless only two players can still bet before the cap is reached. A cap already reached stays in effect for that street.
-- Pre-action buttons (check/fold, call any) for speed.
+- While waiting to act, queue Check/Fold (check if free, otherwise fold) or Call Any (check if free, otherwise call, including all-in). The choice is private and one-shot for the current betting round. Select it again to cancel or choose the other option to replace it. Disconnecting clears it.
 - Disconnect: seat held 60s; on timeout auto-check else auto-fold; then sit-out.
 - Bots: add/remove by host; rule-based (preflop hand chart + postflop hand strength + pot odds + small randomness).
 - Chat + emoji reactions + quick phrases; mute player.

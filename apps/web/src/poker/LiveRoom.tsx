@@ -2,7 +2,9 @@ import type {
   Card,
   HoldemAction,
   LegalHoldemAction,
+  PokerPreAction,
   PokerRoomAction,
+  PokerRoomPreAction,
   PokerRoomView,
 } from '@game-night/game-poker';
 import { useEffect, useState } from 'react';
@@ -13,6 +15,10 @@ import { limits } from './labels';
 import { inviteHash } from './usePoker';
 
 const cardText = (card: Card) => `${rankLabel(card.rank)}${SUIT_SYMBOL[card.suit]}`;
+const preActionLabels = {
+  'check-fold': 'Check/Fold',
+  'call-any': 'Call Any',
+} satisfies Record<PokerPreAction, string>;
 
 export default function LiveRoom({
   roomId,
@@ -31,6 +37,13 @@ export default function LiveRoom({
     view;
   const { animation, chipMotion, resultsElapsedMs, tournament } = view;
   const summary = hand?.street === 'complete';
+  const yourPlayer = hand?.players.find((p) => p.seat === yourSeat);
+  const canPreAct =
+    hand?.yourCards &&
+    hand.actingSeat !== yourSeat &&
+    yourPlayer &&
+    !yourPlayer.folded &&
+    yourPlayer.stack > 0;
   const tournamentFinished = !!tournament?.result;
   const eliminated = (seat: number, stack: number) =>
     tournament !== null &&
@@ -94,6 +107,16 @@ export default function LiveRoom({
   function act(action: HoldemAction) {
     const payload: PokerRoomAction = { handNumber, turn, action };
     send('act', payload);
+  }
+
+  function togglePreAction(action: PokerPreAction) {
+    if (!hand || hand.street === 'complete') return;
+    const payload: PokerRoomPreAction = {
+      handNumber,
+      street: hand.street,
+      action: view.preAction === action ? null : action,
+    };
+    send('set-pre-action', payload);
   }
 
   return (
@@ -302,6 +325,30 @@ export default function LiveRoom({
                       connected={connected}
                       act={act}
                     />
+                  )}
+                  {canPreAct && (
+                    <div
+                      className="action-bar"
+                      role="group"
+                      aria-label="Pre-actions for this round"
+                    >
+                      {(['check-fold', 'call-any'] as const).map((action) => (
+                        <button
+                          key={action}
+                          className={view.preAction === action ? 'btn' : 'btn secondary'}
+                          disabled={!connected}
+                          aria-pressed={view.preAction === action}
+                          title={
+                            action === 'call-any'
+                              ? 'Check if free; otherwise call, even all-in'
+                              : 'Check if free; otherwise fold'
+                          }
+                          onClick={() => togglePreAction(action)}
+                        >
+                          {preActionLabels[action]}
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </>
               )}

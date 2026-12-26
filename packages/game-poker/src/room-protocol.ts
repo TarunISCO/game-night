@@ -1,4 +1,4 @@
-import type { BettingLimit, HoldemAction } from './hand.js';
+import type { BettingLimit, BettingStreet, HoldemAction } from './hand.js';
 import type { ChipAward } from './payouts.js';
 import type { HoldemView } from './view.js';
 
@@ -49,6 +49,7 @@ export interface PokerRoomView {
   }[];
   handNumber: number;
   turn: number;
+  preAction: PokerPreAction | null;
   paused: boolean;
   tournament: PokerTournamentView | null;
   animation: PokerCardAnimation | null;
@@ -64,6 +65,14 @@ export interface PokerRoomAction {
   handNumber: number;
   turn: number;
   action: HoldemAction;
+}
+
+export type PokerPreAction = 'check-fold' | 'call-any';
+
+export interface PokerRoomPreAction {
+  handNumber: number;
+  street: BettingStreet;
+  action: PokerPreAction | null;
 }
 
 export interface PokerRoomListing {

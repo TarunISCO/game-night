@@ -251,6 +251,124 @@ it('auto-folds a player who lets a call deadline expire', async () => {
   }
 });
 
+it.each([
+  { preAction: 'check-fold', action: { type: 'call' }, outcome: 'check' },
+  { preAction: 'check-fold', action: { type: 'raise-to', amount: 25 }, outcome: 'fold' },
+  { preAction: 'call-any', action: { type: 'raise-to', amount: 25 }, outcome: 'all-in call' },
+])(
+  'executes a queued $outcome with the current legal actions',
+  async ({ preAction, action, outcome }) => {
+    const host = observe(await client.create('poker', { ...options(20), buyIn: 25 }));
+    const guest = observe(await client.joinById(host.roomId, { nickname: 'Guest' }));
+    const spectator = observe(await client.joinById(host.roomId, { nickname: 'Spectator' }));
+    try {
+      await sit(host, 0);
+      await sit(guest, 4);
+      const started = readyTurn(host);
+      host.send('start');
+      const first = await started;
+      const button = first.hand?.actingSeat === 0 ? host : guest;
+      const bigBlind = button === host ? guest : host;
+      const request = { handNumber: 1, street: 'preflop', action: preAction };
+      const denied = message<{ message: string }>(button, 'room-error');
+      button.send('set-pre-action', request);
+      expect((await denied).message).toMatch('waiting for your turn');
+
+      const queued = message<PokerRoomView>(bigBlind, 'view', (v) => v.preAction === preAction);
+      bigBlind.send('set-pre-action', request);
+      await queued;
+      expect((await view(button)).preAction).toBeNull();
+      expect((await view(spectator)).preAction).toBeNull();
+      const updated = message<PokerRoomView>(
+        bigBlind,
+        'view',
+        (v) => v.turn > first.turn || v.hand?.street === 'complete',
+      );
+      button.send('act', { handNumber: 1, turn: first.turn, action });
+      const result = await updated;
+      expect(result.preAction).toBeNull();
+      if (outcome === 'check') {
+        expect(result.hand).toMatchObject({ street: 'flop', pot: 20 });
+      } else if (outcome === 'fold') {
+        expect(result.hand).toMatchObject({ street: 'complete', board: [] });
+        expect(result.hand?.players.find((p) => p.seat === result.yourSeat)?.folded).toBe(true);
+      } else {
+        expect(result.hand).toMatchObject({ street: 'complete', showdown: expect.any(Array) });
+        expect(result.hand?.showdown).toHaveLength(2);
+        const awards = result.hand?.settlement?.pots.flatMap((pot) => pot.awards);
+        expect(awards?.reduce((total, award) => total + award.amount, 0)).toBe(50);
+      }
+    } finally {
+      await Promise.all([host.leave(), guest.leave(), spectator.leave()]);
+    }
+  },
+);
+
+it('clears pre-actions on cancellation, disconnect, and street changes', async () => {
+  const host = observe(await client.create('poker', options(20)));
+  const guest = observe(await client.joinById(host.roomId, { nickname: 'Guest' }));
+  let returning: Room | undefined;
+  try {
+    await sit(host, 0);
+    await sit(guest, 4);
+    const started = readyTurn(host);
+    host.send('start');
+    const first = await started;
+    const button = first.hand?.actingSeat === 0 ? host : guest;
+    const bigBlind = button === host ? guest : host;
+    const sameStreet = message<PokerRoomView>(bigBlind, 'view', (v) => v.turn > first.turn);
+    button.send('act', { handNumber: 1, turn: first.turn, action: { type: 'call' } });
+    const flop = message<PokerRoomView>(
+      bigBlind,
+      'view',
+      (v) => v.hand?.street === 'flop' && v.turnDeadline !== null,
+    );
+    bigBlind.send('act', {
+      handNumber: 1,
+      turn: (await sameStreet).turn,
+      action: { type: 'check' },
+    });
+    const flopTurn = await flop;
+    const pass = message<PokerRoomView>(button, 'view', (v) => v.turn > flopTurn.turn);
+    bigBlind.send('act', { handNumber: 1, turn: flopTurn.turn, action: { type: 'check' } });
+    const buttonTurn = await pass;
+
+    const request = { handNumber: 1, street: 'flop', action: 'call-any' };
+    const stale = message<{ message: string }>(bigBlind, 'room-error');
+    bigBlind.send('set-pre-action', { ...request, street: 'preflop' });
+    expect((await stale).message).toMatch('betting round is no longer available');
+    async function setPreAction(room: Room, action: 'call-any' | null) {
+      const updated = message<PokerRoomView>(room, 'view', (v) => v.preAction === action);
+      room.send('set-pre-action', { ...request, action });
+      await updated;
+    }
+    await setPreAction(bigBlind, 'call-any');
+    await setPreAction(bigBlind, null);
+    await setPreAction(bigBlind, 'call-any');
+    bigBlind.reconnection.enabled = false;
+    const away = message<PokerRoomView>(button, 'view', (v) => v.seats.some((p) => !p.connected));
+    const token = bigBlind.reconnectionToken;
+    bigBlind.connection.close();
+    await away;
+    returning = observe(await client.reconnect(token));
+    expect(await view(returning)).toMatchObject({ preAction: null, hand: { street: 'flop' } });
+
+    await setPreAction(returning, 'call-any');
+    const turn = message<PokerRoomView>(
+      returning,
+      'view',
+      (v) => v.hand?.street === 'turn' && v.turnDeadline !== null,
+    );
+    button.send('act', { handNumber: 1, turn: buttonTurn.turn, action: { type: 'check' } });
+    const next = await turn;
+    expect(next.preAction).toBeNull();
+    expect(next.hand?.actingSeat).toBe(next.yourSeat);
+    expect(next.hand?.legalActions).toContainEqual({ type: 'check' });
+  } finally {
+    await Promise.all([host.leave(), guest.leave(), returning?.leave()]);
+  }
+});
+
 it('opens a full turn after dealing and revealing cards, but not after every action', async () => {
   const host = observe(await client.create('poker', options(20)));
   const guest = observe(await client.joinById(host.roomId, { nickname: 'Guest' }));

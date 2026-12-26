@@ -30,6 +30,8 @@ The host can remove another seated player. **Remove after hand** lets that playe
 
 Choose **Single-table tournament** at creation to play until one entrant has chips left. Seats lock at the first deal, eliminated players can spectate, and there are no rebuys. Blinds double between hands at the host's chosen interval; host pause freezes that clock without interrupting a hand in progress.
 
+While waiting to act, choose **Check/Fold** or **Call Any** for your next turn in the current betting round. Call Any can call all-in; both options check if no chips are owed. Select the active choice again to cancel it. Queued choices clear when the round ends or you disconnect.
+
 The server listens on `127.0.0.1:2567` by default (`HOST` and `PORT` override this). The local Vite proxy forwards matchmaking and WebSocket traffic to that address. To deploy separately, set `VITE_GAME_SERVER_URL` at web build time or serve the server behind the same-origin `/poker-server` prefix. Use HTTPS and secure WebSockets for non-local deployment so credentials are protected in transit.
 
 The **3D demo** link opens the scripted table without needing the server.

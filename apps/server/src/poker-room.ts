@@ -11,6 +11,7 @@ import {
   type HoldemHand,
   type PokerCardAnimation,
   type PokerChipMotion,
+  type PokerPreAction,
   type PokerRoomSettings,
   type PokerRoomView,
 } from '@game-night/game-poker';
@@ -82,6 +83,11 @@ const actionPayload = z.object({
     z.object({ type: z.literal('raise-to'), amount: z.int().positive() }),
   ]),
 });
+const preActionPayload = z.object({
+  handNumber: z.int().positive(),
+  street: z.enum(['preflop', 'flop', 'turn', 'river']),
+  action: z.enum(['check-fold', 'call-any']).nullable(),
+});
 const showPayload = z.object({ handNumber: z.int().positive() });
 const pausePayload = z.object({ paused: z.boolean() });
 const kickPayload = seatPayload.extend({ seatedOrder: z.int().positive() });
@@ -107,6 +113,7 @@ export class PokerRoom extends Room {
   private readonly members = new Map<string, Member>();
   private readonly handSeats = new Map<number, string>();
   private readonly pendingKicks = new Set<string>();
+  private readonly preActions = new Map<string, PokerPreAction>();
   private handNames: PokerRoomView['handNames'] = [];
   private hand: HoldemHand | null = null;
   private handNumber = 0;
@@ -229,6 +236,24 @@ export class PokerRoom extends Room {
       }
       this.afterAction(before);
     });
+    this.onMessage('set-pre-action', (client, payload: unknown) => {
+      const request = preActionPayload.safeParse(payload);
+      if (!request.success) return this.reject(client, 'Invalid pre-action');
+      const { handNumber, street, action } = request.data;
+      const hand = this.hand;
+      if (handNumber !== this.handNumber || hand?.street !== street) {
+        return this.reject(client, 'That betting round is no longer available');
+      }
+      const id = client.sessionId;
+      const seat = this.handSeat(client);
+      const player = hand.players.find((p) => p.seat === seat);
+      if (this.animation || hand.actingSeat === seat || !player || player.folded || !player.stack) {
+        return this.reject(client, 'Pre-actions are only available while waiting for your turn');
+      }
+      if (action === null) this.preActions.delete(id);
+      else this.preActions.set(id, action);
+      this.sendView(client);
+    });
     this.onMessage('show-cards', (client, payload: unknown) => {
       const show = showPayload.safeParse(payload);
       const seat = this.handSeat(client);
@@ -289,6 +314,7 @@ export class PokerRoom extends Room {
     const member = this.members.get(client.sessionId);
     if (!member) return;
     member.connected = false;
+    this.preActions.delete(client.sessionId);
     member.reconnect = this.allowReconnection(client, RECONNECT_SECONDS);
     this.publish();
   }
@@ -308,6 +334,7 @@ export class PokerRoom extends Room {
     if (!member) return;
     member.connected = false;
     member.departed = true;
+    this.preActions.delete(client.sessionId);
     this.pendingKicks.delete(client.sessionId);
     this.releaseHost(client.sessionId);
     const ownsLiveHand = this.hand?.street !== 'complete' && this.handSeat(client) !== undefined;
@@ -467,9 +494,27 @@ export class PokerRoom extends Room {
   }
 
   private afterAction(before: HoldemHand) {
-    while (this.actingPlayerDeparted()) this.applyTimeout();
+    while (this.hand && this.hand.street !== 'complete') {
+      if (this.actingPlayerDeparted()) this.applyTimeout();
+      else if (this.hand.street !== before.street || !this.applyPreAction(this.hand.actingSeat)) {
+        break;
+      }
+    }
     this.schedule(before);
     this.publish();
+  }
+
+  private applyPreAction(seat: number): boolean {
+    const id = this.handSeats.get(seat);
+    if (id === undefined || !this.hand) throw new Error('Pre-action is missing its acting player');
+    const action = this.preActions.get(id);
+    if (!action) return false;
+    this.preActions.delete(id);
+    const canCheck = holdemEngine
+      .legalActions(this.hand, seat)
+      .some(({ type }) => type === 'check');
+    this.apply(seat, { type: canCheck ? 'check' : action === 'check-fold' ? 'fold' : 'call' });
+    return true;
   }
 
   private recordChipMotion(before: HoldemHand | null, hand: HoldemHand) {
@@ -503,6 +548,7 @@ export class PokerRoom extends Room {
     this.turnDeadline = null;
     const hand = this.hand;
     if (!hand) return;
+    if (before?.street !== hand.street) this.preActions.clear();
     this.recordChipMotion(before, hand);
     if (hand.street === 'complete') {
       for (const { seat, stack } of hand.players) {
@@ -586,6 +632,7 @@ export class PokerRoom extends Room {
       }),
       handNumber: this.handNumber,
       turn: this.turn,
+      preAction: this.preActions.get(client.sessionId) ?? null,
       paused: this.paused,
       tournament: this.tournament?.view(performance.now()) ?? null,
       animation: animation && {
