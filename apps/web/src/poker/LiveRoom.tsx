@@ -2,10 +2,12 @@ import type {
   Card,
   HoldemAction,
   LegalHoldemAction,
+  PokerHandHistoryEntry,
   PokerPreAction,
   PokerRoomAction,
   PokerRoomPreAction,
   PokerRoomView,
+  PotSettlement,
 } from '@game-night/game-poker';
 import { useEffect, useState } from 'react';
 import { fmt, SEAT_COUNT } from '../table/demo';
@@ -15,6 +17,8 @@ import { limits } from './labels';
 import { inviteHash } from './usePoker';
 
 const cardText = (card: Card) => `${rankLabel(card.rank)}${SUIT_SYMBOL[card.suit]}`;
+const seatName = (names: PokerRoomView['handNames'], seat: number) =>
+  names.find((p) => p.seat === seat)?.nickname ?? `Seat ${seat + 1}`;
 const preActionLabels = {
   'check-fold': 'Check/Fold',
   'call-any': 'Call Any',
@@ -62,8 +66,7 @@ export default function LiveRoom({
   const yourEntry = seats.find(({ seat }) => seat === yourSeat);
   const visibleBoard = hand?.board.slice(0, animation?.boardFrom) ?? [];
   const seated = seats.filter(({ connected, stack }) => connected && stack > 0).length;
-  const nickname = (seat: number) =>
-    view.handNames.find((p) => p.seat === seat)?.nickname ?? `Seat ${seat + 1}`;
+  const nickname = (seat: number) => seatName(view.handNames, seat);
   const visualSeats = hand
     ? hand.players.map((player) => ({ ...player, nickname: nickname(player.seat) }))
     : seats;
@@ -277,19 +280,9 @@ export default function LiveRoom({
                 <p role="status">{animation.dealMs ? 'Dealing cards…' : 'Revealing cards…'}</p>
               ) : summary ? (
                 <>
-                  {hand.settlement?.pots.flatMap((pot, index) =>
-                    pot.awards.map(({ seat, amount }) => (
-                      <p key={`${index}:${seat}`}>
-                        {nickname(seat)} won {fmt(amount)} chips
-                        {index ? ` from side pot ${index}` : ''}.
-                      </p>
-                    )),
+                  {hand.settlement && (
+                    <HandPayouts settlement={hand.settlement} names={view.handNames} />
                   )}
-                  {hand.settlement?.refunds.map(({ seat, amount }) => (
-                    <p key={seat}>
-                      {fmt(amount)} uncalled chips returned to {nickname(seat)}.
-                    </p>
-                  ))}
                   {showdown.length > 0 && (
                     <div className="action-bar" role="group" aria-label="Revealed showdown hands">
                       {showdown.map(({ seat, holeCards, category }) => (
@@ -380,9 +373,58 @@ export default function LiveRoom({
               )}
             </div>
           )}
+          <HandHistory history={view.history} />
         </aside>
       </div>
     </main>
+  );
+}
+
+function HandPayouts({
+  settlement,
+  names,
+}: {
+  settlement: PotSettlement;
+  names: PokerRoomView['handNames'];
+}) {
+  return (
+    <>
+      {settlement.pots.flatMap((pot, index) =>
+        pot.awards.map(({ seat, amount }) => (
+          <p key={`${index}:${seat}`}>
+            {seatName(names, seat)} won {fmt(amount)} chips
+            {index ? ` from side pot ${index}` : ''}.
+          </p>
+        )),
+      )}
+      {settlement.refunds.map(({ seat, amount }) => (
+        <p key={seat}>
+          {fmt(amount)} uncalled chips returned to {seatName(names, seat)}.
+        </p>
+      ))}
+    </>
+  );
+}
+
+function HandHistory({ history }: { history: readonly PokerHandHistoryEntry[] }) {
+  return (
+    <details className="hand-info">
+      <summary>Recent hands ({history.length})</summary>
+      {history.length === 0 && <p>Only completed hands you were dealt into appear here.</p>}
+      {history.map(({ handNumber, handNames, board, settlement, showdown }) => (
+        <details className="hand-info" key={handNumber}>
+          <summary>Hand {handNumber}</summary>
+          <p>Board: {board.length ? board.map(cardText).join(' ') : 'No community cards'}</p>
+          <HandPayouts settlement={settlement} names={handNames} />
+          {showdown.map(({ seat, holeCards, category }) => (
+            <p key={seat}>
+              {seatName(handNames, seat)} showed {holeCards.map(cardText).join(' ')} (
+              {category.replaceAll('-', ' ')}).
+            </p>
+          ))}
+        </details>
+      ))}
+    </details>
   );
 }
 

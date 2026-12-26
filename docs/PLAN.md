@@ -97,7 +97,7 @@ Tooling: TypeScript strict, ESLint + Prettier, Vitest (rules), Playwright (E2E m
 - Disconnect: seat held 60s; on timeout auto-check else auto-fold; then sit-out.
 - Bots: add/remove by host; rule-based (preflop hand chart + postflop hand strength + pot odds + small randomness).
 - Chat + emoji reactions + quick phrases; mute player.
-- Hand history panel (last N hands).
+- Recent hands: retain the last 10 completed hands in memory for the life of the room. Only players who were dealt into a hand see its history entry, including after a reserved-seat reconnect. The summary records the board, payouts, refunds, and revealed cards, not individual bets or hidden cards.
 
 ## 6. Visual & audio design
 

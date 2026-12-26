@@ -223,9 +223,21 @@ it('runs a private hand with per-client cards, reconnects, and deals again after
     const refreshedResult = await view(spectator);
     expect(refreshedResult.resultsUntil).toBe(result.resultsUntil);
     expect(refreshedResult.resultsElapsedMs).toBeGreaterThanOrEqual(result.resultsElapsedMs!);
+    expect(refreshedResult.history).toEqual([]);
+    expect((await view(returning)).history).toEqual(result.history);
+    expect(result.history).toEqual([
+      {
+        handNumber: 1,
+        handNames: result.handNames,
+        board: [],
+        settlement: result.hand?.settlement,
+        showdown: [],
+      },
+    ]);
     const second = await message<PokerRoomView>(host, 'view', (v) => v.handNumber === 2, 10_000);
     expect(second.hand?.dealerSeat).not.toBe(first.hand?.dealerSeat);
     expect(second.hand?.street).toBe('preflop');
+    expect(second.history).toEqual(result.history);
 
     const stale = message<{ message: string }>(acting, 'room-error');
     acting.send('act', { handNumber: 1, turn: first.turn, action: { type: 'fold' } });
@@ -660,15 +672,7 @@ it('passes host controls again if the queued player inherited them during the ha
   }
 });
 
-it.each([
-  { mode: 'casual with rebuys', rebuys: true, blindLevelMinutes: null },
-  { mode: 'casual without rebuys', rebuys: false, blindLevelMinutes: null },
-  { mode: 'tournament', rebuys: false, blindLevelMinutes: 5 },
-])('settles an elimination hand in $mode', async ({ rebuys, blindLevelMinutes }) => {
-  const host = observe(
-    await client.create('poker', { ...options(20), buyIn: 10, rebuys, blindLevelMinutes }),
-  );
-  const guest = observe(await client.joinById(host.roomId, { nickname: 'Guest' }));
+function rigHeadsUpDeck() {
   const deck = createHoldemDeck();
   // Heads-up order is big blind then button. Give the big blind aces on a dry board.
   const prefix: Card[] = [
@@ -685,13 +689,25 @@ it.each([
     { rank: '4', suit: 'd' },
     { rank: '9', suit: 'c' },
   ];
-  const stub = vi.spyOn(serverRandom, 'shuffleForServer').mockImplementationOnce((items) => {
+  return vi.spyOn(serverRandom, 'shuffleForServer').mockImplementationOnce((items) => {
     const indices = [
       ...prefix,
       ...deck.filter((card) => !prefix.some((p) => p.rank === card.rank && p.suit === card.suit)),
     ].map((card) => deck.findIndex((p) => p.rank === card.rank && p.suit === card.suit));
     return indices.map((index) => items[index]!);
   });
+}
+
+it.each([
+  { mode: 'casual with rebuys', rebuys: true, blindLevelMinutes: null },
+  { mode: 'casual without rebuys', rebuys: false, blindLevelMinutes: null },
+  { mode: 'tournament', rebuys: false, blindLevelMinutes: 5 },
+])('settles an elimination hand in $mode', async ({ rebuys, blindLevelMinutes }) => {
+  const host = observe(
+    await client.create('poker', { ...options(20), buyIn: 10, rebuys, blindLevelMinutes }),
+  );
+  const guest = observe(await client.joinById(host.roomId, { nickname: 'Guest' }));
+  const stub = rigHeadsUpDeck();
   try {
     await sit(host, 0);
     await sit(guest, 4);
@@ -746,6 +762,55 @@ it.each([
     await Promise.all([host.leave(), guest.leave()]);
   }
 });
+
+it('adds voluntarily revealed cards to an existing result without retaining hidden hands', async () => {
+  const host = observe(await client.create('poker', options(20)));
+  const guest = observe(await client.joinById(host.roomId, { nickname: 'Guest' }));
+  let lateJoiner: Room | undefined;
+  const stub = rigHeadsUpDeck();
+  try {
+    await sit(host, 0);
+    await sit(guest, 4);
+    const started = readyTurn(host);
+    host.send('start');
+    let current = await started;
+    const loser = current.hand?.actingSeat === 0 ? host : guest;
+    for (let i = 0; i < 8; i++) {
+      const actor = current.hand?.actingSeat === 0 ? host : guest;
+      const updated = message<PokerRoomView>(
+        host,
+        'view',
+        (v) => v.resultsUntil !== null || (v.turn > current.turn && v.turnDeadline !== null),
+      );
+      actor.send('act', {
+        handNumber: 1,
+        turn: current.turn,
+        action: { type: i === 0 ? 'call' : 'check' },
+      });
+      current = await updated;
+    }
+    const before = await view(loser);
+    expect(before.hand?.canShowCards).toBe(true);
+    expect(before.history[0]?.board).toHaveLength(5);
+    expect(before.history[0]?.showdown.map(({ seat }) => seat)).not.toContain(before.yourSeat);
+    expect(before.history[0]?.showdown).toHaveLength(1);
+
+    const shown = message<PokerRoomView>(loser, 'view', (v) => v.history[0]?.showdown.length === 2);
+    loser.send('show-cards', { handNumber: 1 });
+    const after = await shown;
+    expect(after.history).toHaveLength(1);
+    expect(after.history[0]?.showdown).toContainEqual(
+      expect.objectContaining({ seat: before.yourSeat, holeCards: before.hand?.yourCards }),
+    );
+    lateJoiner = observe(await client.joinById(host.roomId, { nickname: 'Late joiner' }));
+    expect((await view(lateJoiner)).history).toEqual([]);
+    await sit(lateJoiner, 7);
+    expect((await view(lateJoiner)).history).toEqual([]);
+  } finally {
+    stub.mockRestore();
+    await Promise.all([host.leave(), guest.leave(), lateJoiner?.leave()]);
+  }
+}, 10_000);
 
 it('locks tournament entry, keeps reserved stacks eligible, and raises blinds only in the next hand', async () => {
   const host = observe(await client.create('poker', { ...options(20), blindLevelMinutes: 1 }));

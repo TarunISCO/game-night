@@ -1,5 +1,6 @@
-import type { BettingLimit, BettingStreet, HoldemAction } from './hand.js';
-import type { ChipAward } from './payouts.js';
+import type { Card } from './cards.js';
+import type { BettingLimit, BettingStreet, HoldemAction, ShowdownHand } from './hand.js';
+import type { ChipAward, PotSettlement } from './payouts.js';
 import type { HoldemView } from './view.js';
 
 export interface PokerRoomSettings {
@@ -34,6 +35,14 @@ export interface PokerTournamentView {
   result: { winner: { seat: number; nickname: string } | null } | null;
 }
 
+export interface PokerHandHistoryEntry {
+  handNumber: number;
+  handNames: readonly { seat: number; nickname: string }[];
+  board: readonly Card[];
+  settlement: PotSettlement;
+  showdown: readonly ShowdownHand[];
+}
+
 export interface PokerRoomView {
   table: PokerRoomSettings;
   isHost: boolean;
@@ -58,7 +67,8 @@ export interface PokerRoomView {
   resultsUntil: number | null;
   resultsElapsedMs: number | null;
   hand: HoldemView | null;
-  handNames: { seat: number; nickname: string }[];
+  handNames: PokerHandHistoryEntry['handNames'];
+  history: readonly PokerHandHistoryEntry[];
 }
 
 export interface PokerRoomAction {

@@ -1,6 +1,6 @@
 # Handoff — game-night
 
-_Last updated: 2026-12-27 (best-five showdown highlighting)._ Read this first, then [PLAN.md](./PLAN.md).
+_Last updated: 2026-12-27 (recent hand history)._ Read this first, then [PLAN.md](./PLAN.md).
 
 ## 1. Where we are
 
@@ -45,6 +45,8 @@ At a contested all-in showdown, all live hands are revealed. Otherwise only pot 
 
 After the reveal, the 3D table outlines the first main-pot winner's best five. The results panel lets any viewer select another revealed hand and lists its exact five cards. The highlight uses only the public showdown payload and resets on the next hand.
 
+The room retains a compact summary of its last 10 completed hands. The `history` snapshot is filtered to the hands the session was dealt into. Record after the showdown animation and update the same entry if a player voluntarily shows cards during results. Never retain a deck or unrevealed cards in history.
+
 Fixed-Limit allows one bet plus three raises per street. Lift that cap if only two players can still act before the cap is reached; a cap already reached stays in effect. The fixed bet is one big blind preflop/flop and two on the turn/river.
 
 Multiplayer rooms use play chips and an eight-seat limit. The host starts the first hand; later hands deal automatically after an eight-second results/show-cards window if at least two connected seats still have chips. The server shuffles, validates each action against the session's seat and current turn, and publishes only personalized table views. Betting opens and the full turn clock starts after the short, server-timed deal or board reveal; on the same street it starts immediately. The results clock starts after automatic reveals. The default turn time is 20 seconds (check if legal, otherwise fold); a dropped connection can reclaim its seat for 60 seconds. The turn clock continues during reconnect.
@@ -71,12 +73,12 @@ The Colyseus room names are `lobby` and `poker`. For development, use the [READM
 2. **License** for the public repo (none chosen yet → currently "all rights reserved" by default).
 3. Hosting provider (at deploy time), second game, achievements/cosmetics (v1.1).
 
-## 4. Next step — Complete poker v1 play controls
+## 4. Next step — Poker v1 social features
 
-- Add recent hand history.
-- Finish the poker v1 gameplay, social, and bot features in [PLAN.md](./PLAN.md) and verify on desktop first. Keep existing mobile support; defer mobile-specific polish.
+- Add text chat, quick phrases, reactions, and mute. Confirm behavior with the owner before implementing.
+- Finish the poker v1 spectator and bot features in [PLAN.md](./PLAN.md) and verify on desktop first. Keep existing mobile support; defer mobile-specific polish.
 
-Formatting, lint, typecheck, all 53 tests, and the production build passed. Desktop browser checks covered tournament creation and elimination, late spectating, pre-actions, and switching between two revealed best-five hands on the 3D table. The scripted demo remains separate. The app has not been deployed.
+Formatting, lint, typecheck, all 54 tests, and the production build passed. Desktop browser checks covered tournaments, pre-actions, best-five highlighting, and history access for a returning participant versus a late spectator. The scripted demo remains separate. The app has not been deployed.
 
 ## 5. Environment & gotchas
 

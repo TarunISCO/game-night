@@ -11,6 +11,7 @@ import {
   type HoldemHand,
   type PokerCardAnimation,
   type PokerChipMotion,
+  type PokerHandHistoryEntry,
   type PokerPreAction,
   type PokerRoomSettings,
   type PokerRoomView,
@@ -25,6 +26,7 @@ const BOARD_MS = 600;
 const RUNOUT_MS = 1_000;
 const SHOWDOWN_MS = 400;
 const MAX_SEATS = 8;
+const HAND_HISTORY_LIMIT = 10;
 const derivePassword = (password: string, salt: Buffer) =>
   new Promise<Buffer>((resolve, reject) => {
     scrypt(password, salt, 32, (error, hash) => {
@@ -114,6 +116,8 @@ export class PokerRoom extends Room {
   private readonly handSeats = new Map<number, string>();
   private readonly pendingKicks = new Set<string>();
   private readonly preActions = new Map<string, PokerPreAction>();
+  private readonly history: { entry: PokerHandHistoryEntry; participants: ReadonlySet<string> }[] =
+    [];
   private handNames: PokerRoomView['handNames'] = [];
   private hand: HoldemHand | null = null;
   private handNumber = 0;
@@ -272,6 +276,7 @@ export class PokerRoom extends Room {
         if (!(error instanceof RangeError)) throw error;
         return this.reject(client, error.message);
       }
+      this.recordHistory();
       this.publish();
     });
   }
@@ -589,6 +594,7 @@ export class PokerRoom extends Room {
 
   private startClock() {
     if (this.hand?.street === 'complete') {
+      this.recordHistory();
       this.results = { startedAt: performance.now(), until: Date.now() + RESULTS_MS };
       this.timer = this.clock.setTimeout(() => {
         this.results = null;
@@ -600,6 +606,25 @@ export class PokerRoom extends Room {
     const delay = this.settings.turnSeconds * 1000;
     this.turnDeadline = Date.now() + delay;
     this.timer = this.clock.setTimeout(() => this.expireTurn(), delay);
+  }
+
+  private recordHistory() {
+    const hand = this.hand;
+    if (hand?.street !== 'complete') throw new Error('Only completed hands can enter history');
+    const entry: PokerHandHistoryEntry = {
+      handNumber: this.handNumber,
+      handNames: this.handNames,
+      board: hand.board,
+      settlement: hand.settlement,
+      showdown: hand.showdown,
+    };
+    const latest = this.history[0];
+    if (latest?.entry.handNumber === this.handNumber) {
+      latest.entry = entry;
+    } else {
+      this.history.unshift({ entry, participants: new Set(this.handSeats.values()) });
+      if (this.history.length > HAND_HISTORY_LIMIT) this.history.pop();
+    }
   }
 
   private sendView(client: Client) {
@@ -656,6 +681,9 @@ export class PokerRoom extends Room {
         canShowCards: view.canShowCards && this.inResultsWindow(),
       },
       handNames: this.handNames,
+      history: this.history.flatMap(({ entry, participants }) =>
+        participants.has(client.sessionId) ? [entry] : [],
+      ),
     };
     client.send('view', snapshot);
   }
