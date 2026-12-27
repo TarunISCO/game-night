@@ -901,7 +901,8 @@ body {
   display: flex;
   align-items: center;
   gap: 14px;
-  min-height: 84px;
+  /* Tall enough for the turn controls, so the table never resizes when your turn starts. */
+  min-height: 108px;
   margin: 0 12px 12px;
   padding: 12px 16px;
   border: 1px solid var(--line);
