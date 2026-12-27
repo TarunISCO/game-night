@@ -38,8 +38,7 @@ export default function TableChat({
   }, [messages, muted]);
 
   return (
-    <section className="hand-info table-chat" aria-label="Table chat">
-      <h3>Table chat</h3>
+    <section className="table-chat" aria-label="Table chat">
       <div
         className="chat-messages"
         role="log"
@@ -49,14 +48,14 @@ export default function TableChat({
           follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 16;
         }}
       >
-        {visible.length === 0 && <p>No visible messages.</p>}
+        {visible.length === 0 && <p className="muted-note">No messages yet. Say hi!</p>}
         {visible.map(({ id, nickname, seatedOrder, text }) => (
           <div className="chat-message" key={id}>
             <div className="chat-sender">
               <strong>{nickname}</strong>
               {seatedOrder !== ownOrder && (
                 <button
-                  className="btn secondary"
+                  className="chip mute"
                   aria-label={`Mute ${nickname}`}
                   onClick={() => setMute(seatedOrder, nickname)}
                 >
@@ -69,42 +68,21 @@ export default function TableChat({
         ))}
       </div>
       {muted.size > 0 && (
-        <div className="action-bar" aria-label="Muted players" role="group">
+        <div className="chips" aria-label="Muted players" role="group">
           {[...muted].map(([order, name]) => (
-            <button className="btn secondary" key={order} onClick={() => setMute(order, null)}>
+            <button className="chip" key={order} onClick={() => setMute(order, null)}>
               Unmute {name}
             </button>
           ))}
         </div>
       )}
       {canPost ? (
-        <>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              post(draft.trim());
-              setDraft('');
-            }}
-          >
-            <label>
-              Message
-              <input
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                maxLength={POKER_CHAT_MAX_LENGTH}
-                autoComplete="off"
-                required
-              />
-            </label>
-            <button className="btn" disabled={!connected || !draft.trim()}>
-              Send
-            </button>
-          </form>
-          <div className="action-bar" role="group" aria-label="Quick phrases">
+        <div className="chat-foot">
+          <div className="chips" role="group" aria-label="Quick phrases">
             {quickPhrases.map((phrase) => (
               <button
                 key={phrase}
-                className="btn secondary"
+                className="chip"
                 disabled={!connected}
                 onClick={() => post(phrase)}
               >
@@ -112,22 +90,47 @@ export default function TableChat({
               </button>
             ))}
           </div>
-          <div className="action-bar" role="group" aria-label="Seat reactions">
+          <div className="chips" role="group" aria-label="Seat reactions">
             {POKER_REACTIONS.map((reaction) => (
               <button
                 key={reaction}
-                className="btn secondary"
+                className="chip emoji"
                 disabled={!connected}
                 aria-label={reactionLabels[reaction].name}
+                title={reactionLabels[reaction].name}
                 onClick={() => react(reaction)}
               >
                 {reactionLabels[reaction].emoji}
               </button>
             ))}
           </div>
-        </>
+          <form
+            className="chat-input"
+            onSubmit={(event) => {
+              event.preventDefault();
+              post(draft.trim());
+              setDraft('');
+            }}
+          >
+            <label className="visually-hidden" htmlFor="chat-draft">
+              Message
+            </label>
+            <input
+              id="chat-draft"
+              placeholder="Message the table…"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              maxLength={POKER_CHAT_MAX_LENGTH}
+              autoComplete="off"
+              required
+            />
+            <button className="btn" disabled={!connected || !draft.trim()}>
+              Send
+            </button>
+          </form>
+        </div>
       ) : (
-        <p>Spectators can read chat but cannot post.</p>
+        <p className="muted-note chat-foot">Spectators can read chat but cannot post.</p>
       )}
     </section>
   );

@@ -94,19 +94,21 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
 
   return (
     <div className="stage online">
-      <header className="topbar">
-        <h1 className="brand">Game Night</h1>
-        <div className="spacer" />
-        {roomId ? (
-          <button className="btn secondary" disabled={busy} onClick={() => void leave()}>
-            Leave table
-          </button>
-        ) : (
-          <a className="btn secondary" href="#/demo">
-            3D demo
-          </a>
-        )}
-      </header>
+      {!(roomId && snapshot) && (
+        <header className="topbar">
+          <h1 className="brand">Game Night</h1>
+          <div className="spacer" />
+          {roomId ? (
+            <button className="btn secondary" disabled={busy} onClick={() => void leave()}>
+              Leave table
+            </button>
+          ) : (
+            <a className="btn secondary" href="#/demo">
+              3D demo
+            </a>
+          )}
+        </header>
+      )}
       {error && (
         <p className="online-error" role="alert">
           {error}
@@ -122,7 +124,9 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
               reactions={reactions}
               sound={sound}
               connected={connected}
+              busy={busy}
               send={send}
+              leave={() => void leave()}
             />
           </Suspense>
         ) : (
