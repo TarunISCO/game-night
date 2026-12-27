@@ -1,6 +1,6 @@
 # Handoff — game-night
 
-_Last updated: 2026-12-27 (quick phrases and seat reactions)._ Read this first, then [PLAN.md](./PLAN.md).
+_Last updated: 2026-12-27 (casual-room bots)._ Read this first, then [PLAN.md](./PLAN.md).
 
 ## 1. Where we are
 
@@ -67,6 +67,8 @@ Players waiting for their turn may queue Check/Fold or Call Any. Both check if f
 
 Table chat retains the last 50 plain-text messages per room. Seated players can post; spectators and eliminated tournament players are read-only. `chat` accepts `{ text }` (1–240 characters) and also carries quick phrases. `get-chat` returns `chat-history` on join or reconnect, and `chat-message` streams new messages separately from game snapshots. `react` accepts a preset reaction ID and broadcasts `seat-reaction` without retaining it. The projected seat badge expires after 2.5 seconds. Text and reactions share a 750 ms posting cooldown and use seating order for personal mute, which does not affect other viewers or a later occupant of the same seat.
 
+In casual rooms the host can `add-bot` (`seat`) or `kick` a bot only between hands. Seat views include `isBot`. The server schedules bot turns after deal/reveal animations and passes only the bot's own hand view to the strategy. A funded connected human is required for each new hand. Bots never inherit host controls; at zero chips they rebuy after results only if rebuys are enabled.
+
 The Colyseus room names are `lobby` and `poker`. For development, use the [README](../README.md) server commands. Create `poker` with `name`, `nickname`, a client-generated 16-byte hex `creatorToken`, `inviteOnly`, `limit`, `buyIn`, `smallBlind`, `bigBlind`, and optional `password`, `turnSeconds`, and `rebuys`. For a tournament, set `blindLevelMinutes` to a whole number from 1 to 1440 and omit rebuys. The `tournament` snapshot is populated from the first deal; it reports the current level, the remaining time until a level is due, and the result when finished. Join by room ID with `nickname` and `password` if required; invite-only rooms are not listed. Request a snapshot with `get-view`, and listen for `view` and `room-error`. Commands: `sit` (`seat`), `start`, `set-pause` (`paused`), `kick` (`seat`, `seatedOrder` from the snapshot), `act` (`handNumber`, `turn`, `action`), `show-cards` (`handNumber`), and `rebuy`. Keep creator and reconnect tokens private.
 
 ## 3. Pending decisions (ask the owner — do not assume)
@@ -75,12 +77,12 @@ The Colyseus room names are `lobby` and `poker`. For development, use the [READM
 2. **License** for the public repo (none chosen yet → currently "all rights reserved" by default).
 3. Hosting provider (at deploy time), second game, achievements/cosmetics (v1.1).
 
-## 4. Next step — Poker v1 bots and spectator polish
+## 4. Next step — Poker v1 spectator and desktop polish
 
-- Confirm whether bots can enter tournaments, how they handle busts/rebuys, and when hosts can fill seats. Then build server-side bots that choose only from legal actions using their own cards and public information.
 - Finish desktop spectator and audiovisual polish in [PLAN.md](./PLAN.md). Keep existing mobile support; defer mobile-specific polish.
+- Verify the full poker flow on desktop before release. Confirm hosting before deploying.
 
-Formatting, lint, typecheck, all 57 tests, and the production build passed. Desktop browser checks covered tournaments, pre-actions, best-five highlighting, participant-only history, and chat, including quick phrases and seat reactions that respect personal mute. The scripted demo remains separate. The app has not been deployed.
+Formatting, lint, typecheck, all 63 tests, and the production build passed. Desktop browser checks covered tournaments, pre-actions, best-five highlighting, participant-only history, chat and reactions, and a heads-up hand against a bot with host seat controls. The scripted demo remains separate. The app has not been deployed.
 
 ## 5. Environment & gotchas
 

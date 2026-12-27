@@ -72,6 +72,7 @@ export interface PokerRoomView {
   seats: {
     seat: number;
     nickname: string;
+    isBot: boolean;
     connected: boolean;
     stack: number;
     seatedOrder: number;

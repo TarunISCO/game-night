@@ -73,7 +73,9 @@ export default function LiveRoom({
     (summary || !hand?.players.some((player) => player.seat === seat));
   const yourEntry = seats.find(({ seat }) => seat === yourSeat);
   const visibleBoard = hand?.board.slice(0, animation?.boardFrom) ?? [];
-  const seated = seats.filter(({ connected, stack }) => connected && stack > 0).length;
+  const readyPlayers = seats.filter(({ connected, stack }) => connected && stack > 0);
+  const hasReadyHuman = readyPlayers.some((p) => !p.isBot);
+  const canManageBots = view.isHost && table.blindLevelMinutes === null && (!hand || summary);
   const nickname = (seat: number) => seatName(view.handNames, seat);
   const visualSeats = hand
     ? hand.players.map((player) => ({ ...player, nickname: nickname(player.seat) }))
@@ -232,31 +234,47 @@ export default function LiveRoom({
                       <span>
                         {seat + 1}. {entry.nickname}
                         {seat === yourSeat ? ' (you)' : ''} · {fmt(entry.stack)}
+                        {entry.isBot ? ' · bot' : ''}
                         {eliminated(seat, entry.stack) ? ' · eliminated' : ''}
                         {entry.connected ? '' : ' · away'}
                         {entry.kickPending ? ' · removal queued' : ''}
                       </span>
-                      {view.isHost && seat !== yourSeat && !entry.kickPending && (
-                        <button
-                          className="btn secondary"
-                          disabled={!connected}
-                          aria-label={`Remove ${entry.nickname} from seat ${seat + 1}${afterHand ? ' after this hand' : ''}`}
-                          onClick={() => send('kick', { seat, seatedOrder: entry.seatedOrder })}
-                        >
-                          {afterHand ? 'Remove after hand' : 'Remove'}
-                        </button>
-                      )}
+                      {view.isHost &&
+                        seat !== yourSeat &&
+                        !entry.kickPending &&
+                        (!entry.isBot || canManageBots) && (
+                          <button
+                            className="btn secondary"
+                            disabled={!connected}
+                            aria-label={`Remove ${entry.nickname} from seat ${seat + 1}${afterHand ? ' after this hand' : ''}`}
+                            onClick={() => send('kick', { seat, seatedOrder: entry.seatedOrder })}
+                          >
+                            {afterHand ? 'Remove after hand' : 'Remove'}
+                          </button>
+                        )}
                     </>
                   ) : tournament ? (
                     <span>{seat + 1}. Empty</span>
                   ) : (
-                    <button
-                      className="btn secondary"
-                      disabled={!connected || yourSeat !== null}
-                      onClick={() => send('sit', { seat })}
-                    >
-                      Sit in seat {seat + 1}
-                    </button>
+                    <>
+                      <button
+                        className="btn secondary"
+                        disabled={!connected || yourSeat !== null}
+                        onClick={() => send('sit', { seat })}
+                      >
+                        Sit in seat {seat + 1}
+                      </button>
+                      {canManageBots && (
+                        <button
+                          className="btn secondary"
+                          disabled={!connected}
+                          aria-label={`Add bot to seat ${seat + 1}`}
+                          onClick={() => send('add-bot', { seat })}
+                        >
+                          Add bot
+                        </button>
+                      )}
+                    </>
                   )}
                 </li>
               );
@@ -266,7 +284,7 @@ export default function LiveRoom({
             (view.isHost ? (
               <button
                 className="btn"
-                disabled={!connected || seated < 2 || paused}
+                disabled={!connected || readyPlayers.length < 2 || !hasReadyHuman || paused}
                 onClick={() => send('start')}
               >
                 Start first hand
@@ -331,7 +349,14 @@ export default function LiveRoom({
                       Results window: <Countdown key={resultsUntil} deadline={resultsUntil} />
                     </p>
                   ) : (
-                    !paused && !tournamentFinished && <p>Waiting for two ready players.</p>
+                    !paused &&
+                    !tournamentFinished && (
+                      <p>
+                        {!hasReadyHuman && readyPlayers.some((p) => p.isBot)
+                          ? 'Waiting for a human player with chips.'
+                          : 'Waiting for two ready players.'}
+                      </p>
+                    )
                   )}
                 </>
               ) : (

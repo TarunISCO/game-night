@@ -14,9 +14,21 @@ import { createGameServer } from '../src/server.js';
 import { Tournament } from '../src/tournament.js';
 
 const testClock = vi.hoisted(() => ({ offset: 0 }));
+const testDealer = vi.hoisted(() => ({ next: undefined as number | undefined }));
 vi.mock('node:perf_hooks', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:perf_hooks')>();
   return { ...actual, performance: { now: () => actual.performance.now() + testClock.offset } };
+});
+vi.mock('node:crypto', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:crypto')>();
+  return {
+    ...actual,
+    randomInt: (max: number) => {
+      const next = testDealer.next;
+      testDealer.next = undefined;
+      return next ?? actual.randomInt(max);
+    },
+  };
 });
 
 const http = createServer();
@@ -107,6 +119,53 @@ it('rejects tournaments configured with rebuys', async () => {
   await expect(
     client.create('poker', { ...options(20), blindLevelMinutes: 5, rebuys: true }),
   ).rejects.toThrow('Tournaments do not allow rebuys');
+});
+
+it('keeps bots out of tournaments', async () => {
+  const host = observe(await client.create('poker', { ...options(20), blindLevelMinutes: 5 }));
+  try {
+    const denied = message<{ message: string }>(host, 'room-error');
+    host.send('add-bot', { seat: 0 });
+    expect((await denied).message).toMatch('only available in casual rooms');
+    expect((await view(host)).seats).toEqual([]);
+  } finally {
+    await host.leave();
+  }
+});
+
+it('requires a human before dealing and leaves host control with humans', async () => {
+  const host = observe(await client.create('poker', options(20)));
+  const guest = observe(await client.joinById(host.roomId, { nickname: 'Guest' }));
+  try {
+    const denied = message<{ message: string }>(guest, 'room-error');
+    guest.send('add-bot', { seat: 0 });
+    expect((await denied).message).toMatch('Only the host');
+    for (const seat of [1, 2]) {
+      const added = message<PokerRoomView>(host, 'view', (v) =>
+        v.seats.some((p) => p.seat === seat),
+      );
+      host.send('add-bot', { seat });
+      expect((await added).seats.find((p) => p.seat === seat)).toMatchObject({
+        isBot: true,
+        stack: 200,
+      });
+    }
+    const noHuman = message<{ message: string }>(host, 'room-error');
+    host.send('start');
+    expect((await noHuman).message).toMatch('at least one human');
+    expect((await view(guest)).hand).toBeNull();
+
+    await sit(guest, 0);
+    const promoted = message<PokerRoomView>(guest, 'view', (v) => v.isHost);
+    await host.leave();
+    const snapshot = await promoted;
+    const bot = snapshot.seats.find((p) => p.isBot)!;
+    const removed = message<PokerRoomView>(guest, 'view', (v) => v.seats.length === 2);
+    guest.send('kick', { seat: bot.seat, seatedOrder: bot.seatedOrder });
+    expect((await removed).seats.some((p) => p.seat === bot.seat)).toBe(false);
+  } finally {
+    await Promise.all([host.leave(), guest.leave()]);
+  }
 });
 
 it('lets spectators read room chat but rejects unseated, invalid, and rate-limited posts', async () => {
@@ -798,6 +857,50 @@ function rigHeadsUpDeck() {
     return indices.map((index) => items[index]!);
   });
 }
+
+it.each([true, false])(
+  'plays a bot turn and handles its bust with rebuys enabled: %s',
+  async (rebuys) => {
+    const host = observe(await client.create('poker', { ...options(20), buyIn: 10, rebuys }));
+    const stub = rigHeadsUpDeck();
+    try {
+      await sit(host, 0);
+      const added = message<PokerRoomView>(host, 'view', (v) => v.seats.some((p) => p.isBot));
+      host.send('add-bot', { seat: 4 });
+      const bot = (await added).seats.find((p) => p.isBot)!;
+      const started = message<PokerRoomView>(host, 'view', (v) => v.handNumber === 1);
+      testDealer.next = 1;
+      host.send('start');
+      const first = await started;
+      expect(first.hand).toMatchObject({ actingSeat: 4, showdown: [], legalActions: [] });
+      expect(first.animation?.dealMs).toBeGreaterThan(0);
+      expect(first.hand?.yourCards?.map(({ rank }) => rank)).toEqual(['A', 'A']);
+
+      const invalidAdd = message<{ message: string }>(host, 'room-error');
+      host.send('add-bot', { seat: 1 });
+      expect((await invalidAdd).message).toMatch('until the hand finishes');
+      const invalidRemove = message<{ message: string }>(host, 'room-error');
+      host.send('kick', { seat: bot.seat, seatedOrder: bot.seatedOrder });
+      expect((await invalidRemove).message).toMatch('until the hand finishes');
+      const paused = message<PokerRoomView>(host, 'view', (v) => v.paused);
+      host.send('set-pause', { paused: true });
+      await paused;
+      const results = message<PokerRoomView>(host, 'view', (v) => v.resultsUntil !== null, 5000);
+      const finished = await results;
+      expect(finished.hand?.showdown).toHaveLength(2);
+      expect(finished.seats.find((p) => p.isBot)?.stack).toBe(0);
+      const between = message<PokerRoomView>(host, 'view', (v) => v.resultsUntil === null, 10_000);
+      const next = await between;
+      expect(next).toMatchObject({ handNumber: 1, paused: true });
+      expect(next.seats.find((p) => p.isBot)?.stack).toBe(rebuys ? 10 : 0);
+    } finally {
+      testDealer.next = undefined;
+      stub.mockRestore();
+      await host.leave();
+    }
+  },
+  15_000,
+);
 
 it.each([
   { mode: 'casual with rebuys', rebuys: true, blindLevelMinutes: null },

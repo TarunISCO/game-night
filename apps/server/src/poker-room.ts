@@ -22,6 +22,7 @@ import {
   type PokerSeatReaction,
 } from '@game-night/game-poker';
 import { z } from 'zod';
+import { chooseBotAction } from './poker-bot.js';
 import { Tournament } from './tournament.js';
 
 const RECONNECT_SECONDS = 60;
@@ -33,6 +34,7 @@ const SHOWDOWN_MS = 400;
 const MAX_SEATS = 8;
 const HAND_HISTORY_LIMIT = 10;
 const CHAT_COOLDOWN_MS = 750;
+const BOT_THINK_MS = 650;
 const derivePassword = (password: string, salt: Buffer) =>
   new Promise<Buffer>((resolve, reject) => {
     scrypt(password, salt, 32, (error, hash) => {
@@ -104,6 +106,7 @@ const reactionPayload = z.object({ reaction: z.enum(POKER_REACTIONS) });
 
 interface Member {
   nickname: string;
+  isBot: boolean;
   connected: boolean;
   departed: boolean;
   seat: number | null;
@@ -204,7 +207,7 @@ export class PokerRoom extends Room {
       if (!seat.success || !member || member.seat !== null) {
         return this.reject(client, 'Choose an available seat');
       }
-      if ([...this.members.values()].some((p) => p.seat === seat.data.seat)) {
+      if (this.seatTaken(seat.data.seat)) {
         return this.reject(client, 'That seat is taken');
       }
       member.seat = seat.data.seat;
@@ -214,12 +217,42 @@ export class PokerRoom extends Room {
       this.dealIfReady();
       this.publish();
     });
+    this.onMessage('add-bot', (client, payload: unknown) => {
+      if (this.host !== client.sessionId) {
+        return this.reject(client, 'Only the host can add bots');
+      }
+      if (this.settings.blindLevelMinutes !== null) {
+        return this.reject(client, 'Bots are only available in casual rooms');
+      }
+      if (this.hand && this.hand.street !== 'complete') {
+        return this.reject(client, 'Wait until the hand finishes to add a bot');
+      }
+      const requested = seatPayload.safeParse(payload);
+      if (!requested.success || this.seatTaken(requested.data.seat)) {
+        return this.reject(client, 'Choose an available seat for the bot');
+      }
+      const { seat } = requested.data;
+      const seatedOrder = ++this.seatingOrder;
+      this.members.set(`bot:${seatedOrder}`, {
+        nickname: `Bot ${seat + 1}`,
+        isBot: true,
+        connected: true,
+        departed: false,
+        seat,
+        seatedOrder,
+        stack: this.settings.buyIn,
+      });
+      this.dealIfReady();
+      this.publish();
+    });
     this.onMessage('start', (client) => {
       if (this.host !== client.sessionId || this.handNumber !== 0) {
         return this.reject(client, 'Only the host can start the first hand');
       }
       if (this.paused) return this.reject(client, 'Resume dealing before starting the hand');
-      if (!this.dealIfReady(true)) return this.reject(client, 'Two seated players are needed');
+      if (!this.dealIfReady(true)) {
+        return this.reject(client, 'Two funded seats are needed, including at least one human');
+      }
       this.publish();
     });
     this.onMessage('set-pause', (client, payload: unknown) => {
@@ -259,7 +292,10 @@ export class PokerRoom extends Room {
       if (!target || target[0] === client.sessionId || target[1].departed) {
         return this.reject(client, 'That player cannot be removed');
       }
-      const [id] = target;
+      const [id, member] = target;
+      if (member.isBot && this.hand && this.hand.street !== 'complete') {
+        return this.reject(client, 'Wait until the hand finishes to remove a bot');
+      }
       if (this.hand && this.hand.street !== 'complete' && this.handSeats.get(seat) === id) {
         this.pendingKicks.add(id);
       } else {
@@ -352,6 +388,7 @@ export class PokerRoom extends Room {
     }
     this.members.set(client.sessionId, {
       nickname: joined.data.nickname,
+      isBot: false,
       connected: true,
       departed: false,
       seat: null,
@@ -410,11 +447,20 @@ export class PokerRoom extends Room {
     if (this.host !== undefined || this.creatorToken !== undefined) return;
     let earliest = Infinity;
     for (const [id, member] of this.members) {
-      if (member.connected && member.seatedOrder !== null && member.seatedOrder < earliest) {
+      if (
+        !member.isBot &&
+        member.connected &&
+        member.seatedOrder !== null &&
+        member.seatedOrder < earliest
+      ) {
         earliest = member.seatedOrder;
         this.host = id;
       }
     }
+  }
+
+  private seatTaken(seat: number) {
+    return [...this.members.values()].some((member) => member.seat === seat);
   }
 
   private releaseHost(id: string) {
@@ -469,16 +515,20 @@ export class PokerRoom extends Room {
   }
 
   private dealIfReady(hostStarting = false): boolean {
-    if (this.paused || this.animation || this.tournament?.result) return false;
+    if (this.animation || this.tournament?.result) return false;
     if (
       !hostStarting &&
       (!this.hand || this.hand.street !== 'complete' || this.inResultsWindow())
     ) {
       return false;
     }
+    for (const member of this.members.values()) {
+      if (member.isBot && this.canRebuy(member)) member.stack = this.settings.buyIn;
+    }
+    if (this.paused) return false;
     const entrants = this.fundedEntrants();
     const players = entrants.filter((p) => p.connected).sort((a, b) => a.seat - b.seat);
-    if (players.length < 2) return false;
+    if (players.length < 2 || !players.some((p) => !p.isBot)) return false;
     const previousButton = this.hand?.dealerSeat;
     const dealer =
       previousButton === undefined
@@ -515,8 +565,11 @@ export class PokerRoom extends Room {
   }
 
   private fundedEntrants() {
-    return [...this.members].flatMap(([id, { seat, stack, nickname, connected, departed }]) =>
-      !departed && seat !== null && stack > 0 ? [{ id, seat, stack, nickname, connected }] : [],
+    return [...this.members].flatMap(
+      ([id, { seat, stack, nickname, connected, departed, isBot }]) =>
+        !departed && seat !== null && stack > 0
+          ? [{ id, seat, stack, nickname, connected, isBot }]
+          : [],
     );
   }
 
@@ -551,11 +604,22 @@ export class PokerRoom extends Room {
     this.apply(seat, { type: canCheck ? 'check' : 'fold' });
   }
 
-  private actingPlayerDeparted() {
-    if (!this.hand || this.hand.street === 'complete') return false;
+  private actingMember() {
+    if (!this.hand || this.hand.street === 'complete') return undefined;
     const id = this.handSeats.get(this.hand.actingSeat);
-    if (id === undefined) throw new Error('Acting seat is missing its owner');
-    return this.members.get(id)?.departed ?? false;
+    const member = id === undefined ? undefined : this.members.get(id);
+    if (!member) throw new Error('Acting seat is missing its owner');
+    return member;
+  }
+
+  private actForBot() {
+    const hand = this.hand;
+    if (!hand || hand.street === 'complete' || !this.actingMember()?.isBot) {
+      throw new Error('Bot timer has no acting bot');
+    }
+    const view = holdemEngine.view(hand, hand.actingSeat);
+    const action = chooseBotAction(view, randomInt(100) / 100);
+    this.afterAction(this.apply(hand.actingSeat, action));
   }
 
   private expireTurn() {
@@ -567,7 +631,7 @@ export class PokerRoom extends Room {
 
   private afterAction(before: HoldemHand) {
     while (this.hand && this.hand.street !== 'complete') {
-      if (this.actingPlayerDeparted()) this.applyTimeout();
+      if (this.actingMember()?.departed) this.applyTimeout();
       else if (this.hand.street !== before.street || !this.applyPreAction(this.hand.actingSeat)) {
         break;
       }
@@ -650,7 +714,7 @@ export class PokerRoom extends Room {
     this.animation = { startedAt: performance.now(), dealMs, boardFrom, boardMs, showdownMs };
     this.timer = this.clock.setTimeout(() => {
       this.animation = null;
-      if (this.actingPlayerDeparted()) {
+      if (this.actingMember()?.departed) {
         this.expireTurn();
         return;
       }
@@ -671,8 +735,10 @@ export class PokerRoom extends Room {
       return;
     }
     const delay = this.settings.turnSeconds * 1000;
-    this.turnDeadline = Date.now() + delay;
-    this.timer = this.clock.setTimeout(() => this.expireTurn(), delay);
+    const bot = this.actingMember()?.isBot;
+    const turnMs = bot ? Math.min(BOT_THINK_MS, delay) : delay;
+    this.turnDeadline = Date.now() + turnMs;
+    this.timer = this.clock.setTimeout(() => (bot ? this.actForBot() : this.expireTurn()), turnMs);
   }
 
   private recordHistory() {
@@ -716,6 +782,7 @@ export class PokerRoom extends Room {
           {
             seat: p.seat,
             nickname: p.nickname,
+            isBot: p.isBot,
             connected: p.connected,
             stack: handPlayer?.stack ?? p.stack,
             seatedOrder: p.seatedOrder,

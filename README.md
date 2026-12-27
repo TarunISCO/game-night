@@ -40,6 +40,8 @@ Seated players can post in **Table chat**; spectators can read. The room keeps t
 
 Quick phrases send regular chat messages. Emoji reactions appear briefly above your seat and are not saved.
 
+In casual rooms, the host can add or remove labeled bots between hands. You can play heads-up against a bot; at least one funded human must be connected to deal. Busted bots rebuy automatically only when the room allows rebuys.
+
 The server listens on `127.0.0.1:2567` by default (`HOST` and `PORT` override this). The local Vite proxy forwards matchmaking and WebSocket traffic to that address. To deploy separately, set `VITE_GAME_SERVER_URL` at web build time or serve the server behind the same-origin `/poker-server` prefix. Use HTTPS and secure WebSockets for non-local deployment so credentials are protected in transit.
 
 The **3D demo** link opens the scripted table without needing the server.

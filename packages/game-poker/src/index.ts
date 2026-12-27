@@ -1,4 +1,4 @@
-export { createHoldemDeck, type Card } from './cards.js';
+export { createHoldemDeck, rankValue, type Card } from './cards.js';
 export { holdemEngine } from './engine.js';
 export { compareHands, evaluateHoldemHand, type EvaluatedHand, type HandRank } from './evaluate.js';
 export {
