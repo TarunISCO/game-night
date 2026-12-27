@@ -17,6 +17,7 @@ import { avatar, cardBack, cardFace, chipTop, feltTexture } from './art';
 import type { Card } from './cards';
 import {
   chipsFor,
+  stackColumns,
   fmt,
   HERO,
   newDemoHand,
@@ -414,6 +415,29 @@ function ChipStack({ amount, scale = 1 }: { amount: number; scale?: number }) {
   );
 }
 
+/** A seated player's chips: short columns per denomination, laid out side by side. */
+function PlayerStack({ amount, rotY }: { amount: number; rotY: number }) {
+  const columns = stackColumns(amount);
+  const gap = 0.3;
+  return (
+    <group rotation-y={rotY}>
+      {columns.map((column, c) => (
+        <group key={c} position={[(c - (columns.length - 1) / 2) * gap, 0, (c % 2) * 0.06]}>
+          {column.map((spec, i) => (
+            <mesh
+              key={i}
+              geometry={chipGeo}
+              material={chipMats(spec)}
+              position={[((i * 7) % 3) * 0.004, 0.017 + i * 0.036, 0]}
+              rotation-y={i * 0.7 + c}
+            />
+          ))}
+        </group>
+      ))}
+    </group>
+  );
+}
+
 interface Key {
   at: number;
   p: V3;
@@ -768,8 +792,22 @@ function LiveScene({
         const angle = seatAngle(seat.index);
         const bet = lerp3(position, center, 0.5);
         const wager = chipMotion?.wagers.find((p) => p.seat === seat.index)?.amount ?? 0;
+        const tangent: V3 = [-Math.sin(angle), 0, Math.cos(angle)];
+        const stackAt = lerp3(position, center, seat.index === HERO ? 0.42 : 0.38);
+        const stackSide = seat.index === HERO ? 1.1 : 0.8;
         return (
           <group key={seat.index}>
+            {seat.stack > 0 && (
+              <group
+                position={[
+                  stackAt[0] - tangent[0] * stackSide,
+                  FELT_Y,
+                  stackAt[2] - tangent[2] * stackSide,
+                ]}
+              >
+                <PlayerStack amount={seat.stack} rotY={-angle + Math.PI / 2} />
+              </group>
+            )}
             {seat.bet > 0 &&
               (chipTime && wager > 0 && !collected.length ? (
                 <>

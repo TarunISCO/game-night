@@ -86,8 +86,9 @@ The redesign followed an owner-approved layout mockup and shipped in four commit
 - **Lobby.** The Create dialog offers stake presets 10/20 · 1,000, 50/100 · 2,000 (default), and 250/500 · 10,000; these are client presets only. The host is seated automatically. Open tables have a Watch button.
 - **Room bar.** Table name, stakes pill, hand number or tournament level, Copy invite, a Host ▾ menu (pause, manage players), a ⚙ menu (four-color deck, sound, shortcuts), the 💬 drawer toggle with an unread badge, and Leave.
 - **Table.** Seats show D/SB/BB markers and per-seat action badges such as Check, Call, Raise, Fold, All-in, and Thinking…. The engine's PublicPlayer.lastAction drives the action badges. The acting seat has a timed ring and folded seats are dimmed. A hand-strength hint sits beside the viewer's plate (handHint.ts).
+- **Chip stacks.** Each player's stack appears as 3D chips on the felt beside their cards, on the side opposite the dealer button. `stackColumns` in `demo.ts` builds up to four mixed-denomination columns, with about 60% in the top denomination and at most 10 chips per column. The columns are representative only; the exact amount stays on the nameplate. Chips come in 5, 25, 100, 500, 1K and 5K.
 - **Results.** After a hand, a winner banner replaces the pot label and winning seats glow gold.
-- **Dock.** Sits below the table and shows status plus actions. Bet presets are Min, ½ Pot, Pot, and All-in; Pot equals the current bet plus the pot plus the amount to call. Keyboard shortcuts are F, C, R, and Enter. Pre-actions appear when it isn't your turn. Reveal picks use friendly hand names, and a gold next-hand bar counts down.
+- **Dock.** Has a fixed height (108px on desktop) so the table doesn't resize when your turn starts. It sits below the table and shows status plus actions. Bet presets are Min, ½ Pot, Pot, and All-in; Pot equals the current bet plus the pot plus the amount to call. Keyboard shortcuts are F, C, R, and Enter. Pre-actions appear when it isn't your turn. Reveal picks use friendly hand names, and a gold next-hand bar counts down.
 - **Drawer.** Chat (the default tab) and Players tabs, with Hand history collapsible under chat. Below 900px it stacks under the table.
 
 ## 3. Pending decisions (ask the owner — do not assume)
@@ -112,6 +113,7 @@ Poker v1 is on GitHub `main` and has not been deployed. Confirm hosting and depl
 - Console warning `THREE.Clock … deprecated` comes from R3F internals — harmless.
 - `vite.config.ts` raises `chunkSizeWarningLimit` because the lazy 3D chunk is ~1 MB minified.
 - Windows PowerShell 5.1: read/write UTF-8 files with `[IO.File]` APIs (Get/Set-Content mangle `—`, `♠` etc.).
+- If the UI behaves as if a recent change is missing (for example, Leave did nothing because `LiveRoom` had no `leave` prop), the running Vite dev server may be serving a stale cached module. Touch the source files or restart `pnpm dev`, then reload the page.
 - The previous VS Code chat used `D:\Projects\online-poker`; continue repository work in `D:\Projects\game-night`.
 
 ## 6. Known 3D table polish items

@@ -140,7 +140,7 @@ export function chipTop(spec: ChipSpec, size = 128): HTMLCanvasElement {
     ctx.font = `800 ${r * 0.5}px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(spec.value), 0, 2);
+    ctx.fillText(spec.value >= 1000 ? `${spec.value / 1000}K` : String(spec.value), 0, 2);
     return c;
   });
 }
