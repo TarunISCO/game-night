@@ -210,11 +210,14 @@ export default function LiveRoom({
             {yourSeat === null
               ? tournament
                 ? 'Spectating · seats locked'
-                : 'Choose a seat'
+                : 'Spectating'
               : yourEntry && eliminated(yourSeat, yourEntry.stack)
                 ? 'Eliminated · spectating'
                 : `You are in seat ${yourSeat + 1}`}
           </h3>
+          {yourSeat === null && !tournament && (
+            <p>Watch live, or choose an open seat to play in the next hand.</p>
+          )}
           {seats.some(({ seat, kickPending }) => seat === yourSeat && kickPending) && (
             <p role="status">The host will remove you after this hand.</p>
           )}

@@ -24,6 +24,8 @@ pnpm --filter @game-night/server start
 
 In another terminal, run `pnpm dev`. Open `http://localhost:5173`, choose a nickname, and create a table. Open the invite link in another browser tab or on a phone using Vite's Network URL. Take two seats, then select **Start first hand** on the host tab.
 
+Joining a table starts you as a spectator. Choose an open seat to play in the next hand; tournament seats lock at the first deal.
+
 The host can set an optional table password at creation for public or invite-only tables. Share it separately from the invite link. Players resuming a reserved seat do not need to enter it again.
 
 The host can remove another seated player. **Remove after hand** lets that player finish the current hand, then closes their connection and frees their seat.

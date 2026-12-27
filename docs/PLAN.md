@@ -80,6 +80,7 @@ Tooling: TypeScript strict, ESLint + Prettier, Vitest (rules), Playwright (E2E m
 ## 5. Poker v1 functional spec
 
 - Rooms: public or invite-only, optional password set at creation, invite link, up to 8 seats, unlimited spectators. Passwords gate new joins, not reserved-seat reconnects, and are never included in invite links.
+- Join starts in the same live table view as a spectator, with a prompt to take an open seat if entry is allowed. There is no separate Watch route.
 - The host starts the first hand. Later hands deal automatically after an eight-second results and show-cards window as soon as at least two connected, funded seats are ready.
 - If the host permanently leaves, host controls pass to the longest-seated connected player. A host who reconnects within the reservation window keeps control.
 - Host pause stops new deals; the current hand, turn timer, and results window continue normally.
