@@ -12,8 +12,20 @@ const newCreatorToken = () =>
   ).join('');
 
 export default function OnlinePoker({ invite }: { invite: string | null }) {
-  const { sdk, roomId, snapshot, chat, busy, connected, error, connect, leave, resume, send } =
-    usePoker();
+  const {
+    sdk,
+    roomId,
+    snapshot,
+    chat,
+    reactions,
+    busy,
+    connected,
+    error,
+    connect,
+    leave,
+    resume,
+    send,
+  } = usePoker();
   const [nickname, setNickname] = useState('');
   const [tournament, setTournament] = useState(false);
   const [enteredCode, setEnteredCode] = useState<string | null>(null);
@@ -78,7 +90,14 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
       {roomId ? (
         snapshot ? (
           <Suspense fallback={<p className="online-notice">Loading table…</p>}>
-            <LiveRoom roomId={roomId} {...snapshot} chat={chat} connected={connected} send={send} />
+            <LiveRoom
+              roomId={roomId}
+              {...snapshot}
+              chat={chat}
+              reactions={reactions}
+              connected={connected}
+              send={send}
+            />
           </Suspense>
         ) : (
           <p className="online-notice" role="status">

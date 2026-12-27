@@ -395,6 +395,17 @@ body {
   user-select: none;
   transform: translateY(-10px);
 }
+
+.seat-reaction {
+  display: block;
+  transform: translate(28px, -35px);
+  padding: 3px 7px;
+  border: 1px solid var(--gold);
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: 1.2rem;
+}
+
 .seat3d .avatar {
   width: 54px;
   height: 54px;

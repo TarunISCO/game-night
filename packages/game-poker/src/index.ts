@@ -24,17 +24,24 @@ export {
   type SettlementInput,
 } from './payouts.js';
 export { getHoldemView, type HoldemView } from './view.js';
-export { POKER_CHAT_LIMIT, POKER_CHAT_MAX_LENGTH } from './room-protocol.js';
+export {
+  POKER_CHAT_LIMIT,
+  POKER_CHAT_MAX_LENGTH,
+  POKER_REACTION_MS,
+  POKER_REACTIONS,
+} from './room-protocol.js';
 export type {
   PokerCardAnimation,
   PokerChatMessage,
   PokerChipMotion,
   PokerHandHistoryEntry,
   PokerPreAction,
+  PokerReaction,
   PokerRoomAction,
   PokerRoomListing,
   PokerRoomPreAction,
   PokerRoomSettings,
   PokerRoomView,
+  PokerSeatReaction,
   PokerTournamentView,
 } from './room-protocol.js';

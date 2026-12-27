@@ -8,13 +8,14 @@ import type {
   PokerRoomAction,
   PokerRoomPreAction,
   PokerRoomView,
+  PokerSeatReaction,
   PotSettlement,
 } from '@game-night/game-poker';
 import { useEffect, useState } from 'react';
 import { fmt, SEAT_COUNT } from '../table/demo';
 import { rankLabel, SUIT_SYMBOL } from '../table/cards';
 import { LiveTable3D, type LiveTableProps } from '../table/Table3D';
-import { limits } from './labels';
+import { limits, reactionLabels } from './labels';
 import TableChat from './TableChat';
 import { inviteHash } from './usePoker';
 
@@ -31,6 +32,7 @@ export default function LiveRoom({
   view,
   receivedAt,
   chat,
+  reactions,
   connected,
   send,
 }: {
@@ -38,12 +40,14 @@ export default function LiveRoom({
   view: PokerRoomView;
   receivedAt: number;
   chat: readonly PokerChatMessage[];
+  reactions: readonly PokerSeatReaction[];
   connected: boolean;
   send: (type: string, payload?: unknown) => void;
 }) {
   const { table, seats, yourSeat, hand, handNumber, turn, turnDeadline, resultsUntil, paused } =
     view;
   const { animation, chipMotion, resultsElapsedMs, tournament } = view;
+  const [muted, setMuted] = useState<ReadonlyMap<number, string>>(() => new Map());
   const [showdownSelection, setShowdownSelection] = useState<{
     handNumber: number;
     seat: number;
@@ -84,6 +88,11 @@ export default function LiveRoom({
   }
   const model: LiveTableProps = {
     board: hand?.board ?? [],
+    reactions: reactions.flatMap(({ seat, seatedOrder, reaction }) =>
+      !muted.has(seatedOrder) && seats.some((entry) => entry.seatedOrder === seatedOrder)
+        ? [{ index: relative(seat), emoji: reactionLabels[reaction].emoji }]
+        : [],
+    ),
     highlightedCards: highlighted?.bestFive ?? [],
     pot:
       animation && summary
@@ -383,7 +392,17 @@ export default function LiveRoom({
             canPost={view.canChat}
             connected={connected}
             ownOrder={yourEntry?.seatedOrder}
+            muted={muted}
+            setMute={(order, name) =>
+              setMuted((current) => {
+                const next = new Map(current);
+                if (name === null) next.delete(order);
+                else next.set(order, name);
+                return next;
+              })
+            }
             post={(text) => send('chat', { text })}
+            react={(reaction) => send('react', { reaction })}
           />
         </aside>
       </div>

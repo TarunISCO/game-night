@@ -7,6 +7,7 @@ import {
   holdemEngine,
   POKER_CHAT_LIMIT,
   POKER_CHAT_MAX_LENGTH,
+  POKER_REACTIONS,
   showHoldemCards,
   type ChipAward,
   type HoldemAction,
@@ -18,6 +19,7 @@ import {
   type PokerPreAction,
   type PokerRoomSettings,
   type PokerRoomView,
+  type PokerSeatReaction,
 } from '@game-night/game-poker';
 import { z } from 'zod';
 import { Tournament } from './tournament.js';
@@ -98,6 +100,7 @@ const showPayload = z.object({ handNumber: z.int().positive() });
 const pausePayload = z.object({ paused: z.boolean() });
 const kickPayload = seatPayload.extend({ seatedOrder: z.int().positive() });
 const chatPayload = z.object({ text: z.string().trim().min(1).max(POKER_CHAT_MAX_LENGTH) });
+const reactionPayload = z.object({ reaction: z.enum(POKER_REACTIONS) });
 
 interface Member {
   nickname: string;
@@ -170,11 +173,7 @@ export class PokerRoom extends Room {
           `Enter a chat message of 1 to ${POKER_CHAT_MAX_LENGTH} characters`,
         );
       }
-      const now = performance.now();
-      if (member.lastChatAt !== undefined && now - member.lastChatAt < CHAT_COOLDOWN_MS) {
-        return this.reject(client, 'Wait a moment before sending another chat message');
-      }
-      member.lastChatAt = now;
+      if (!this.takeChatCooldown(client, member)) return;
       const message = {
         id: ++this.chatSequence,
         seatedOrder: member.seatedOrder,
@@ -184,6 +183,19 @@ export class PokerRoom extends Room {
       this.chat.push(message);
       if (this.chat.length > POKER_CHAT_LIMIT) this.chat.shift();
       this.broadcast('chat-message', message);
+    });
+    this.onMessage('react', (client, payload: unknown) => {
+      const member = this.members.get(client.sessionId);
+      if (!this.canChat(member)) return this.reject(client, 'Spectators cannot post reactions');
+      const parsed = reactionPayload.safeParse(payload);
+      if (!parsed.success) return this.reject(client, 'Choose a valid reaction');
+      if (!this.takeChatCooldown(client, member)) return;
+      const reaction: PokerSeatReaction = {
+        seat: member.seat,
+        seatedOrder: member.seatedOrder,
+        reaction: parsed.data.reaction,
+      };
+      this.broadcast('seat-reaction', reaction);
     });
     this.onMessage('sit', (client, payload: unknown) => {
       if (this.tournament) return this.reject(client, 'Tournament seats are locked');
@@ -426,10 +438,25 @@ export class PokerRoom extends Room {
     );
   }
 
-  private canChat(member: Member | undefined): member is Member & { seatedOrder: number } {
+  private canChat(
+    member: Member | undefined,
+  ): member is Member & { seat: number; seatedOrder: number } {
     return (
-      member?.seatedOrder != null && member.connected && (!this.tournament || member.stack > 0)
+      member?.seat != null &&
+      member.seatedOrder != null &&
+      member.connected &&
+      (!this.tournament || member.stack > 0)
     );
+  }
+
+  private takeChatCooldown(client: Client, member: Member): boolean {
+    const now = performance.now();
+    if (member.lastChatAt !== undefined && now - member.lastChatAt < CHAT_COOLDOWN_MS) {
+      this.reject(client, 'Wait a moment before posting again');
+      return false;
+    }
+    member.lastChatAt = now;
+    return true;
   }
 
   private removePlayer(id: string) {

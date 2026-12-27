@@ -1,21 +1,34 @@
-import { POKER_CHAT_MAX_LENGTH, type PokerChatMessage } from '@game-night/game-poker';
+import {
+  POKER_CHAT_MAX_LENGTH,
+  POKER_REACTIONS,
+  type PokerChatMessage,
+  type PokerReaction,
+} from '@game-night/game-poker';
 import { useEffect, useRef, useState } from 'react';
+import { reactionLabels } from './labels';
+
+const quickPhrases = ['Good luck!', 'Nice hand!', 'Well played!', 'Thanks!'];
 
 export default function TableChat({
   messages,
   canPost,
   connected,
   ownOrder,
+  muted,
+  setMute,
   post,
+  react,
 }: {
   messages: readonly PokerChatMessage[];
   canPost: boolean;
   connected: boolean;
   ownOrder: number | undefined;
+  muted: ReadonlyMap<number, string>;
+  setMute: (seatedOrder: number, nickname: string | null) => void;
   post: (text: string) => void;
+  react: (reaction: PokerReaction) => void;
 }) {
   const [draft, setDraft] = useState('');
-  const [muted, setMuted] = useState(new Map<number, string>());
   const list = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const visible = messages.filter(({ seatedOrder }) => !muted.has(seatedOrder));
@@ -45,7 +58,7 @@ export default function TableChat({
                 <button
                   className="btn secondary"
                   aria-label={`Mute ${nickname}`}
-                  onClick={() => setMuted((current) => new Map(current).set(seatedOrder, nickname))}
+                  onClick={() => setMute(seatedOrder, nickname)}
                 >
                   Mute
                 </button>
@@ -58,44 +71,61 @@ export default function TableChat({
       {muted.size > 0 && (
         <div className="action-bar" aria-label="Muted players" role="group">
           {[...muted].map(([order, name]) => (
-            <button
-              className="btn secondary"
-              key={order}
-              onClick={() =>
-                setMuted((current) => {
-                  const next = new Map(current);
-                  next.delete(order);
-                  return next;
-                })
-              }
-            >
+            <button className="btn secondary" key={order} onClick={() => setMute(order, null)}>
               Unmute {name}
             </button>
           ))}
         </div>
       )}
       {canPost ? (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            post(draft.trim());
-            setDraft('');
-          }}
-        >
-          <label>
-            Message
-            <input
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              maxLength={POKER_CHAT_MAX_LENGTH}
-              autoComplete="off"
-              required
-            />
-          </label>
-          <button className="btn" disabled={!connected || !draft.trim()}>
-            Send
-          </button>
-        </form>
+        <>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              post(draft.trim());
+              setDraft('');
+            }}
+          >
+            <label>
+              Message
+              <input
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                maxLength={POKER_CHAT_MAX_LENGTH}
+                autoComplete="off"
+                required
+              />
+            </label>
+            <button className="btn" disabled={!connected || !draft.trim()}>
+              Send
+            </button>
+          </form>
+          <div className="action-bar" role="group" aria-label="Quick phrases">
+            {quickPhrases.map((phrase) => (
+              <button
+                key={phrase}
+                className="btn secondary"
+                disabled={!connected}
+                onClick={() => post(phrase)}
+              >
+                {phrase}
+              </button>
+            ))}
+          </div>
+          <div className="action-bar" role="group" aria-label="Seat reactions">
+            {POKER_REACTIONS.map((reaction) => (
+              <button
+                key={reaction}
+                className="btn secondary"
+                disabled={!connected}
+                aria-label={reactionLabels[reaction].name}
+                onClick={() => react(reaction)}
+              >
+                {reactionLabels[reaction].emoji}
+              </button>
+            ))}
+          </div>
+        </>
       ) : (
         <p>Spectators can read chat but cannot post.</p>
       )}

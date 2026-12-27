@@ -5,6 +5,16 @@ import type { HoldemView } from './view.js';
 
 export const POKER_CHAT_LIMIT = 50;
 export const POKER_CHAT_MAX_LENGTH = 240;
+export const POKER_REACTIONS = ['applause', 'heart', 'laugh', 'wow'] as const;
+export const POKER_REACTION_MS = 2_500;
+
+export type PokerReaction = (typeof POKER_REACTIONS)[number];
+
+export interface PokerSeatReaction {
+  seat: number;
+  seatedOrder: number;
+  reaction: PokerReaction;
+}
 
 export interface PokerChatMessage {
   id: number;

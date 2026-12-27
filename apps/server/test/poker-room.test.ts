@@ -7,6 +7,7 @@ import {
   type Card,
   type PokerChatMessage,
   type PokerRoomView,
+  type PokerSeatReaction,
 } from '@game-night/game-poker';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createGameServer } from '../src/server.js';
@@ -169,6 +170,37 @@ it('retains only the last 50 chat messages in order', async () => {
   } finally {
     testClock.offset = 0;
     await Promise.all(players.map((player) => player.leave()));
+  }
+});
+
+it('broadcasts validated reactions from seated players without saving them in chat', async () => {
+  const host = observe(await client.create('poker', options(20)));
+  const spectator = observe(await client.joinById(host.roomId, { nickname: 'Spectator' }));
+  try {
+    const denied = message<{ message: string }>(spectator, 'room-error');
+    spectator.send('react', { reaction: 'applause' });
+    expect((await denied).message).toMatch('Spectators cannot post reactions');
+    await sit(host, 4);
+
+    const invalid = message<{ message: string }>(host, 'room-error');
+    host.send('react', { reaction: 'unknown' });
+    expect((await invalid).message).toMatch('valid reaction');
+
+    const event = message<PokerSeatReaction>(spectator, 'seat-reaction');
+    const echoed = message<PokerSeatReaction>(host, 'seat-reaction');
+    host.send('react', { reaction: 'applause', seat: 0, seatedOrder: 100 });
+    const received = await event;
+    expect(received).toEqual({ reaction: 'applause', seat: 4, seatedOrder: 1 });
+    expect(await echoed).toEqual(received);
+
+    const throttled = message<{ message: string }>(host, 'room-error');
+    host.send('chat', { text: 'Nice hand!' });
+    expect((await throttled).message).toMatch('Wait a moment');
+    const history = message<PokerChatMessage[]>(spectator, 'chat-history');
+    spectator.send('get-chat');
+    expect(await history).toEqual([]);
+  } finally {
+    await Promise.all([host.leave(), spectator.leave()]);
   }
 });
 

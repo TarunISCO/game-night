@@ -478,6 +478,7 @@ export interface LiveTableProps {
     cards?: readonly [Card, Card];
   }[];
   board: readonly Card[];
+  reactions: readonly { index: number; emoji: string }[];
   highlightedCards: readonly Card[];
   pot: number;
   dealer: number | null;
@@ -529,6 +530,11 @@ export function LiveTable3D(model: LiveTableProps) {
         <div data-anchor="pot">
           <div className="pot3d">Pot {fmt(model.pot)}</div>
         </div>
+        {model.reactions.map(({ index, emoji }) => (
+          <div key={`reaction${index}`} data-anchor={`reaction${index}`}>
+            <span className="seat-reaction">{emoji}</span>
+          </div>
+        ))}
       </div>
     </TableCanvas>
   );
@@ -576,6 +582,10 @@ function LiveScene({
     const [x, , z] = seatPos(d, index);
     anchors.set(`seat${index}`, { pos: [x, 0.35, z] });
     if (bet) anchors.set(`bet${index}`, { pos: [x / 2, 0.45, z / 2] });
+  }
+  for (const { index } of model.reactions) {
+    const [x, , z] = seatPos(d, index);
+    anchors.set(`reaction${index}`, { pos: [x, 0.35, z] });
   }
   useFrame(() => {
     if (overlay.current) projectAnchors(overlay.current, anchors, camera, size);

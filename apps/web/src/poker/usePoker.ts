@@ -1,9 +1,11 @@
 import { Client, CloseCode, ErrorCode, MatchMakeError, type Room } from '@colyseus/sdk';
 import {
   POKER_CHAT_LIMIT,
+  POKER_REACTION_MS,
   type PokerChatMessage,
   type PokerRoomListing,
   type PokerRoomView,
+  type PokerSeatReaction,
 } from '@game-night/game-poker';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -29,6 +31,7 @@ export function usePoker() {
   );
   const [error, setError] = useState<string | null>(null);
   const [chat, setChat] = useState<readonly PokerChatMessage[]>([]);
+  const [reactions, setReactions] = useState<(PokerSeatReaction & { until: number })[]>([]);
   const [busy, setBusy] = useState(false);
   const [connected, setConnected] = useState(false);
   const current = useRef<Room | null>(null);
@@ -48,6 +51,19 @@ export function usePoker() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!reactions.length) return;
+    const until = Math.min(...reactions.map((reaction) => reaction.until));
+    const timer = window.setTimeout(
+      () => {
+        const now = performance.now();
+        setReactions((previous) => previous.filter((reaction) => reaction.until > now));
+      },
+      Math.max(1, Math.ceil(until - performance.now())),
+    );
+    return () => window.clearTimeout(timer);
+  }, [reactions]);
 
   async function connect(open: () => Promise<Room>) {
     if (busy || current.current) return;
@@ -77,6 +93,15 @@ export function usePoker() {
           setChat((previous) => [...previous.slice(-(POKER_CHAT_LIMIT - 1)), message]);
         }
       });
+      joined.onMessage('seat-reaction', (reaction: PokerSeatReaction) => {
+        if (current.current === joined) {
+          const until = performance.now() + POKER_REACTION_MS;
+          setReactions((previous) => [
+            ...previous.filter(({ seat }) => seat !== reaction.seat),
+            { ...reaction, until },
+          ]);
+        }
+      });
       joined.onMessage('room-error', ({ message }: { message: string }) => setError(message));
       joined.onDrop(() => setConnected(false));
       joined.onReconnect(() => {
@@ -91,6 +116,7 @@ export function usePoker() {
         setRoomId(null);
         setSnapshot(null);
         setChat([]);
+        setReactions([]);
         setConnected(false);
         if (code === CloseCode.CONSENTED) {
           sessionStorage.removeItem(tokenKey(joined.roomId));
@@ -123,6 +149,7 @@ export function usePoker() {
       setRoomId(null);
       setSnapshot(null);
       setChat([]);
+      setReactions([]);
       setBusy(false);
       window.location.hash = '/';
     }
@@ -156,7 +183,20 @@ export function usePoker() {
     active.send(type, payload);
   }
 
-  return { sdk, roomId, snapshot, chat, busy, connected, error, connect, leave, resume, send };
+  return {
+    sdk,
+    roomId,
+    snapshot,
+    chat,
+    reactions,
+    busy,
+    connected,
+    error,
+    connect,
+    leave,
+    resume,
+    send,
+  };
 }
 
 export function useLobby(sdk: Client, enabled: boolean, retry: number) {
