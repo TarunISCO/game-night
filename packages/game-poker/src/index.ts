@@ -11,6 +11,7 @@ export {
   type HoldemAction,
   type HoldemHand,
   type HoldemSetup,
+  type HoldemLastAction,
   type LegalHoldemAction,
   type ShowdownHand,
   type StartingSeat,

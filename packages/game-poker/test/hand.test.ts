@@ -236,12 +236,32 @@ describe("Hold'em hand flow", () => {
     expect(viewer.legalActions).not.toHaveLength(0);
     expect(viewer).not.toHaveProperty('deck');
     expect(viewer.players).toEqual([
-      { seat: 1, stack: 95, folded: false, streetCommitted: 5 },
-      { seat: 2, stack: 90, folded: false, streetCommitted: 10 },
-      { seat: 0, stack: 100, folded: false, streetCommitted: 0 },
+      { seat: 1, stack: 95, folded: false, streetCommitted: 5, lastAction: null },
+      { seat: 2, stack: 90, folded: false, streetCommitted: 10, lastAction: null },
+      { seat: 0, stack: 100, folded: false, streetCommitted: 0, lastAction: null },
     ]);
     expect(getHoldemView(hand)).toMatchObject({ yourCards: null, legalActions: [] });
     expect(getHoldemView(hand, 1).legalActions).toEqual([]);
+  });
+
+  it("reports each seat's last action for the street and keeps folds across streets", () => {
+    const lastActions = (hand: HoldemHand) =>
+      getHoldemView(hand).players.map((p) => [p.seat, p.lastAction]);
+    const preflop = play(start([200, 200, 200, 200]), [3, raise(30)], [0, call], [1, fold]);
+    expect(lastActions(preflop)).toEqual([
+      [1, 'fold'],
+      [2, null],
+      [3, 'raise'],
+      [0, 'call'],
+    ]);
+    const flop = play(preflop, [2, call], [2, check], [3, raise(40)]);
+    expect(getHoldemView(flop).street).toBe('flop');
+    expect(lastActions(flop)).toEqual([
+      [1, 'fold'],
+      [2, 'check'],
+      [3, 'bet'],
+      [0, null],
+    ]);
   });
 });
 

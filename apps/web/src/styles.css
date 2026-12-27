@@ -1417,3 +1417,146 @@ body {
     max-width: none;
   }
 }
+
+/* ---- Live seat details: blinds, last-action badges, hint, timed ring, open seats ---- */
+.live-table .seat3d {
+  position: relative;
+}
+
+.live-table .seat3d.active.timed .avatar::after {
+  animation: timer var(--turn-duration) linear var(--turn-delay) forwards;
+}
+
+.seat3d.folded {
+  opacity: 0.45;
+}
+
+.live-table .plate {
+  position: relative;
+}
+
+.blind3d {
+  position: absolute;
+  z-index: 1;
+  top: -4px;
+  right: -12px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: #fff;
+  background: #2563eb;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  font-size: 9px;
+  font-weight: 900;
+}
+
+.blind3d.bb {
+  color: #1a1203;
+  background: var(--gold);
+}
+
+.badge3d {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(10, 12, 16, 0.88);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.badge3d.fold {
+  color: #9ca3af;
+}
+
+.badge3d.check {
+  color: #93c5fd;
+}
+
+.badge3d.call {
+  color: #86efac;
+}
+
+.badge3d.raise {
+  border-color: rgba(245, 198, 106, 0.5);
+  color: var(--gold);
+}
+
+.badge3d.allin {
+  border-color: #b91c1c;
+  color: #fca5a5;
+}
+
+.badge3d.thinking {
+  color: #7ee2a8;
+  font-style: italic;
+  text-transform: none;
+}
+
+.hint3d {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 8px);
+  padding: 3px 10px;
+  border: 1px solid #2f7d55;
+  border-radius: 999px;
+  background: rgba(22, 58, 42, 0.92);
+  color: #bbf7d0;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+
+.overlay3d > .open-seat-anchor {
+  pointer-events: auto;
+}
+
+.open-seat {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+}
+
+.open-seat .plus {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border: 2px dashed rgba(255, 255, 255, 0.25);
+  border-radius: 50%;
+  background: rgba(10, 12, 16, 0.55);
+  font-size: 20px;
+}
+
+.open-seat:hover,
+.open-seat-menu[open] .open-seat {
+  color: var(--gold);
+}
+
+.open-seat:hover .plus,
+.open-seat-menu[open] .open-seat .plus {
+  border-color: var(--gold);
+}
+
+.open-seat-menu .menu-pop {
+  right: auto;
+  left: 50%;
+  min-width: 180px;
+  transform: translateX(-50%);
+}

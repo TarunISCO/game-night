@@ -25,6 +25,8 @@ export type HoldemAction =
   | { readonly type: 'fold' | 'check' | 'call' }
   | { readonly type: 'raise-to'; readonly amount: number };
 
+export type HoldemLastAction = 'check' | 'call' | 'bet' | 'raise' | 'fold';
+
 export type LegalHoldemAction =
   | { readonly type: 'fold' | 'check' }
   | { readonly type: 'call'; readonly amount: number }
@@ -36,6 +38,8 @@ interface HandPlayer extends StartingSeat {
   readonly committed: number;
   readonly streetCommitted: number;
   readonly actedAt: number | null;
+  /** This street's last voluntary action; folds and all-ins are read from folded/stack. */
+  readonly lastAction: HoldemLastAction | null;
 }
 
 interface FixedLimitRound {
@@ -111,6 +115,7 @@ export function startHoldemHand(setup: HoldemSetup): HoldemHand {
       committed: posted,
       streetCommitted: posted,
       actedAt: null,
+      lastAction: null,
     };
   });
   return advance(
@@ -210,6 +215,8 @@ export function applyHoldemAction(
       streetCommitted: player.streetCommitted + amount,
       folded: action.type === 'fold',
       actedAt: currentBet,
+      lastAction:
+        action.type === 'raise-to' ? (hand.currentBet === 0 ? 'bet' : 'raise') : action.type,
     };
   });
   const minRaise = hand.fixedLimit
@@ -264,7 +271,12 @@ function nextStreet(round: BettingRound): BettingRound {
     street,
     board: [...round.board, ...round.deck.slice(1, count + 1)],
     deck: round.deck.slice(count + 1),
-    players: round.players.map((p) => ({ ...p, streetCommitted: 0, actedAt: null })),
+    players: round.players.map((p) => ({
+      ...p,
+      streetCommitted: 0,
+      actedAt: null,
+      lastAction: p.folded ? p.lastAction : null,
+    })),
     currentBet: 0,
     minRaise: round.fixedLimit && street !== 'flop' ? 2 * round.bigBlind : round.bigBlind,
     fixedLimit: round.fixedLimit ? { countedBet: 0, wagers: 0, capped: false } : null,

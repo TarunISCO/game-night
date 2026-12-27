@@ -9,8 +9,9 @@ import type {
 } from '@game-night/game-poker';
 import { useEffect, useState, type ReactNode } from 'react';
 import { fmt, SEAT_COUNT } from '../table/demo';
-import { LiveTable3D, type LiveTableProps } from '../table/Table3D';
+import { LiveTable3D, type LiveTableProps, type SeatBadgeKind } from '../table/Table3D';
 import ActionControls from './ActionControls';
+import { handHint } from './handHint';
 import { cardText, seatName } from './handText';
 import { limits, reactionLabels } from './labels';
 import Menu from './Menu';
@@ -99,7 +100,75 @@ export default function LiveRoom({
       awards.set(index, (awards.get(index) ?? 0) + amount);
     }
   }
+  const liveHand = hand && !summary ? hand : null;
+  const visibleBoard = hand?.board.slice(0, animation?.boardFrom) ?? [];
+  const blinds = new Map<number, 'SB' | 'BB'>();
+  if (liveHand) {
+    // The engine lists players clockwise from the dealer: SB, BB, ... (heads-up: BB, then dealer/SB).
+    const [first, second] = liveHand.players;
+    const headsUp = liveHand.players.length === 2;
+    if (first && second) {
+      blinds.set((headsUp ? second : first).seat, 'SB');
+      blinds.set((headsUp ? first : second).seat, 'BB');
+    }
+  }
+  const badge = (seat: number): { text: string; kind: SeatBadgeKind } | null => {
+    const player = liveHand?.players.find((p) => p.seat === seat);
+    if (!player || animation?.dealMs) return null;
+    if (player.folded) return { text: 'Fold', kind: 'fold' };
+    if (player.stack === 0) return { text: 'All-in', kind: 'allin' };
+    if (seat === liveHand?.actingSeat && seat !== yourSeat && !animation)
+      return { text: 'Thinking…', kind: 'thinking' };
+    const amount = fmt(player.streetCommitted);
+    switch (player.lastAction) {
+      case 'check':
+        return { text: 'Check', kind: 'check' };
+      case 'call':
+        return { text: `Call ${amount}`, kind: 'call' };
+      case 'bet':
+        return { text: `Bet ${amount}`, kind: 'raise' };
+      case 'raise':
+        return { text: `Raise ${amount}`, kind: 'raise' };
+      default:
+        return null;
+    }
+  };
+  const hint =
+    hand?.yourCards && yourPlayer && !yourPlayer.folded && !animation?.dealMs
+      ? handHint(hand.yourCards, visibleBoard)
+      : null;
+  const occupied = new Set(visualSeats.map(({ seat }) => seat));
+  const canSit = connected && yourSeat === null && !tournament;
+  const openSeats = Array.from({ length: SEAT_COUNT }, (_, seat) => seat)
+    .filter((seat) => !occupied.has(seat) && (canSit || (canManageBots && connected)))
+    .map((seat) => ({
+      index: relative(seat),
+      node: (
+        <Menu
+          title={`Seat ${seat + 1} (empty)`}
+          className="open-seat-menu"
+          buttonClassName="open-seat"
+          label={
+            <>
+              <span className="plus" aria-hidden="true">
+                ＋
+              </span>
+              <span>Seat {seat + 1}</span>
+            </>
+          }
+        >
+          {canSit && <button onClick={() => send('sit', { seat })}>Sit here</button>}
+          {canManageBots && <button onClick={() => send('add-bot', { seat })}>🤖 Add bot</button>}
+          {view.isHost && <button onClick={() => copyInvite()}>🔗 Copy invite link</button>}
+        </Menu>
+      ),
+    }));
   const model: LiveTableProps = {
+    openSeats,
+    turnTimer:
+      turnDeadline !== null && liveHand && !animation
+        ? { deadline: turnDeadline, totalMs: table.turnSeconds * 1000 }
+        : null,
     board: hand?.board ?? [],
     fourColorDeck: deck.enabled,
     reactions: reactions.flatMap(({ seat, seatedOrder, reaction }) =>
@@ -138,6 +207,10 @@ export default function LiveRoom({
         stack,
         bet: player?.streetCommitted ?? 0,
         isViewer: seat === yourSeat,
+        folded: !!player?.folded,
+        blind: blinds.get(seat) ?? null,
+        badge: badge(seat),
+        hint: seat === yourSeat ? hint : null,
         hasCards: !!player && !player.folded && (!summary || !!cards),
         cards: cards ?? undefined,
       };

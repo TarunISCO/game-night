@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useSyncExternalStore,
+  type CSSProperties,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -479,6 +480,8 @@ function projectAnchors(
   });
 }
 
+export type SeatBadgeKind = 'fold' | 'check' | 'call' | 'raise' | 'allin' | 'thinking';
+
 export interface LiveTableProps {
   seats: readonly {
     index: number;
@@ -488,7 +491,15 @@ export interface LiveTableProps {
     isViewer: boolean;
     hasCards: boolean;
     cards?: readonly [Card, Card];
+    folded?: boolean;
+    blind?: 'SB' | 'BB' | null;
+    badge?: { text: string; kind: SeatBadgeKind } | null;
+    /** Hand-strength hint, shown beside the viewer's nameplate. */
+    hint?: string | null;
   }[];
+  /** Interactive markers for empty seats, keyed by relative seat index. */
+  openSeats?: readonly { index: number; node: ReactNode }[];
+  turnTimer?: { deadline: number; totalMs: number } | null;
   board: readonly Card[];
   fourColorDeck: boolean;
   reactions: readonly { index: number; emoji: string }[];
@@ -521,31 +532,65 @@ export function LiveTable3D(model: LiveTableProps) {
         </ResponsiveWorld>
       }
     >
-      <div className="overlay3d" ref={overlay} aria-hidden="true">
-        {model.seats.map((seat) => (
-          <div key={seat.index} data-anchor={`seat${seat.index}`}>
-            <div className={`seat3d${seat.index === model.active ? ' active' : ''}`}>
-              <div className="avatar live-avatar">{seat.name.slice(0, 1).toUpperCase()}</div>
-              <div className="plate">
-                <div className="name">{seat.name}</div>
-                <div className="stack">{fmt(seat.stack)}</div>
+      <div className="overlay3d" ref={overlay}>
+        {model.seats.map((seat) => {
+          const active = seat.index === model.active;
+          const timer = active ? model.turnTimer : null;
+          const elapsed = timer ? Math.max(0, timer.totalMs - (timer.deadline - Date.now())) : 0;
+          return (
+            <div key={seat.index} data-anchor={`seat${seat.index}`} aria-hidden="true">
+              <div
+                className={`seat3d${active ? ' active' : ''}${timer ? ' timed' : ''}${seat.folded ? ' folded' : ''}`}
+              >
+                <div
+                  className="avatar live-avatar"
+                  key={timer ? timer.deadline : 'idle'}
+                  style={
+                    timer
+                      ? ({
+                          '--turn-duration': `${timer.totalMs}ms`,
+                          '--turn-delay': `-${elapsed}ms`,
+                        } as CSSProperties)
+                      : undefined
+                  }
+                >
+                  {seat.name.slice(0, 1).toUpperCase()}
+                  {seat.blind && (
+                    <span className={`blind3d ${seat.blind.toLowerCase()}`}>{seat.blind}</span>
+                  )}
+                </div>
+                <div className="plate">
+                  <div className="name">{seat.name}</div>
+                  <div className="stack">{fmt(seat.stack)}</div>
+                  {seat.hint && <div className="hint3d">{seat.hint}</div>}
+                </div>
+                {seat.badge && (
+                  <div className={`badge3d ${seat.badge.kind}`}>{seat.badge.text}</div>
+                )}
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
         {model.seats
           .filter((seat) => seat.bet > 0)
           .map((seat) => (
-            <div key={seat.index} data-anchor={`bet${seat.index}`}>
+            <div key={seat.index} data-anchor={`bet${seat.index}`} aria-hidden="true">
               <div className="bet3d">{fmt(seat.bet)}</div>
             </div>
           ))}
-        <div data-anchor="pot">
-          <div className="pot3d">Pot {fmt(model.pot)}</div>
-        </div>
+        {model.pot > 0 && (
+          <div data-anchor="pot" aria-hidden="true">
+            <div className="pot3d">Pot {fmt(model.pot)}</div>
+          </div>
+        )}
         {model.reactions.map(({ index, emoji }) => (
-          <div key={`reaction${index}`} data-anchor={`reaction${index}`}>
+          <div key={`reaction${index}`} data-anchor={`reaction${index}`} aria-hidden="true">
             <span className="seat-reaction">{emoji}</span>
+          </div>
+        ))}
+        {model.openSeats?.map(({ index, node }) => (
+          <div key={`open${index}`} data-anchor={`open${index}`} className="open-seat-anchor">
+            {node}
           </div>
         ))}
       </div>
@@ -595,6 +640,10 @@ function LiveScene({
     const [x, , z] = seatPos(d, index);
     anchors.set(`seat${index}`, { pos: [x, 0.35, z] });
     if (bet) anchors.set(`bet${index}`, { pos: [x / 2, 0.45, z / 2] });
+  }
+  for (const { index } of model.openSeats ?? []) {
+    const [x, , z] = seatPos(d, index);
+    anchors.set(`open${index}`, { pos: [x, 0.35, z] });
   }
   for (const { index } of model.reactions) {
     const [x, , z] = seatPos(d, index);

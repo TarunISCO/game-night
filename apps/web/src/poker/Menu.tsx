@@ -5,11 +5,13 @@ export default function Menu({
   label,
   title,
   className,
+  buttonClassName = 'btn secondary',
   children,
 }: {
   label: ReactNode;
   title: string;
   className?: string;
+  buttonClassName?: string;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
@@ -33,7 +35,7 @@ export default function Menu({
   }, []);
   return (
     <details className={`menu ${className ?? ''}`} ref={ref}>
-      <summary className="btn secondary" title={title} aria-label={title}>
+      <summary className={buttonClassName} title={title} aria-label={title}>
         {label}
       </summary>
       <div

@@ -5,6 +5,7 @@ import {
   type BettingLimit,
   type BettingStreet,
   type HoldemHand,
+  type HoldemLastAction,
   type LegalHoldemAction,
   type ShowdownHand,
   type StartingSeat,
@@ -29,6 +30,7 @@ export interface HoldemView {
 interface PublicPlayer extends StartingSeat {
   readonly folded: boolean;
   readonly streetCommitted: number;
+  readonly lastAction: HoldemLastAction | null;
 }
 
 /** Public table data plus the requested player's private cards. Omit the seat for spectators. */
@@ -40,11 +42,12 @@ export function getHoldemView(hand: HoldemHand, seat?: number): HoldemView {
     limit: hand.limit,
     street: hand.street,
     board: hand.board,
-    players: hand.players.map(({ seat, stack, folded, streetCommitted }) => ({
+    players: hand.players.map(({ seat, stack, folded, streetCommitted, lastAction }) => ({
       seat,
       stack,
       folded,
       streetCommitted: complete ? 0 : streetCommitted,
+      lastAction: complete ? null : lastAction,
     })),
     actingSeat: complete ? null : hand.actingSeat,
     pot: complete ? 0 : hand.players.reduce((total, p) => total + p.committed, 0),

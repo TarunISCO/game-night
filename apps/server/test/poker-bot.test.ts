@@ -6,8 +6,8 @@ const card = (rank: Card['rank'], suit: Card['suit']): Card => ({ rank, suit });
 const opponents = {
   actingSeat: 0,
   players: [
-    { seat: 0, stack: 100, folded: false, streetCommitted: 0 },
-    { seat: 4, stack: 60, folded: false, streetCommitted: 40 },
+    { seat: 0, stack: 100, folded: false, streetCommitted: 0, lastAction: null },
+    { seat: 4, stack: 60, folded: false, streetCommitted: 40, lastAction: 'raise' as const },
   ],
 };
 
