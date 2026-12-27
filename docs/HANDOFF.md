@@ -1,6 +1,6 @@
 # Handoff — game-night
 
-_Last updated: 2026-12-27 (live spectator status)._ Read this first, then [PLAN.md](./PLAN.md).
+_Last updated: 2026-12-27 (four-color deck)._ Read this first, then [PLAN.md](./PLAN.md).
 
 ## 1. Where we are
 
@@ -71,6 +71,8 @@ In casual rooms the host can `add-bot` (`seat`) or `kick` a bot only between han
 
 Any new join starts as a spectator in the live table. The side panel labels the mode and offers open seats when entry is allowed. Taking a seat mid-hand does not grant cards or actions until the next deal.
 
+The live table's Four-color deck setting colors diamonds blue and clubs green without changing ranks or suit symbols. It is off by default, stored per browser, and applied only to visible card faces. The scripted demo keeps the standard palette.
+
 The Colyseus room names are `lobby` and `poker`. For development, use the [README](../README.md) server commands. Create `poker` with `name`, `nickname`, a client-generated 16-byte hex `creatorToken`, `inviteOnly`, `limit`, `buyIn`, `smallBlind`, `bigBlind`, and optional `password`, `turnSeconds`, and `rebuys`. For a tournament, set `blindLevelMinutes` to a whole number from 1 to 1440 and omit rebuys. The `tournament` snapshot is populated from the first deal; it reports the current level, the remaining time until a level is due, and the result when finished. Join by room ID with `nickname` and `password` if required; invite-only rooms are not listed. Request a snapshot with `get-view`, and listen for `view` and `room-error`. Commands: `sit` (`seat`), `start`, `set-pause` (`paused`), `kick` (`seat`, `seatedOrder` from the snapshot), `act` (`handNumber`, `turn`, `action`), `show-cards` (`handNumber`), and `rebuy`. Keep creator and reconnect tokens private.
 
 ## 3. Pending decisions (ask the owner — do not assume)
@@ -81,10 +83,10 @@ The Colyseus room names are `lobby` and `poker`. For development, use the [READM
 
 ## 4. Next step — Poker v1 desktop polish and release verification
 
-- Finish desktop audiovisual and accessibility polish in [PLAN.md](./PLAN.md). Keep existing mobile support; defer mobile-specific polish.
+- Finish opt-in sound cues. Keep existing mobile support; defer mobile-specific polish.
 - Verify the full poker flow on desktop before release. Confirm hosting before deploying.
 
-Formatting, lint, typecheck, all 63 tests, and the production build passed. Desktop browser checks covered tournaments, pre-actions, best-five highlighting, participant-only history, chat and reactions, play against bots, and taking a seat from the live spectator view without joining the current hand. The scripted demo remains separate. The app has not been deployed.
+Formatting, lint, typecheck, all 63 tests, and the production build passed. Desktop browser checks covered tournaments, pre-actions, best-five highlighting, participant-only history, chat and reactions, bots, spectator seating, and changing and restoring deck colors on the same hand. The scripted demo remains separate. The app has not been deployed.
 
 ## 5. Environment & gotchas
 

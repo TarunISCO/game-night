@@ -109,7 +109,7 @@ Tooling: TypeScript strict, ESLint + Prettier, Vitest (rules), Playwright (E2E m
 - Animate payout chips during the results window without extending it.
 - Design system: dark premium palette, felt color themes, typography, motion durations, sound set.
 - AI art pipeline: generate → you review → optimize (WebP/KTX2) → record source/license in `assets/LICENSES.md`.
-- Accessibility: color-blind-safe suits (4-color deck option), reduced-motion setting, readable font sizes on mobile.
+- Accessibility: optional four-color deck (keeps suit symbols and makes diamonds blue and clubs green), system reduced-motion preference, readable font sizes on mobile.
 
 ## 7. Milestones (≈ 2 weeks to playable poker)
 

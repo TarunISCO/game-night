@@ -1,4 +1,4 @@
-import { SUIT_COLOR, SUIT_SYMBOL, rankLabel, type Card } from './cards';
+import { FOUR_COLOR_SUITS, SUIT_COLOR, SUIT_SYMBOL, rankLabel, type Card } from './cards';
 import type { ChipSpec } from './demo';
 
 /** Procedural placeholder art (until reviewed AI art lands). All canvases are cached. */
@@ -35,8 +35,9 @@ export const CARD_W = 250;
 export const CARD_H = 350;
 const FONT = '"Inter", "Segoe UI", system-ui, sans-serif';
 
-export function cardFace(card: Card): HTMLCanvasElement {
-  return cached(`face-${card.rank}${card.suit}`, () => {
+export function cardFace(card: Card, fourColorDeck = false): HTMLCanvasElement {
+  const color = (fourColorDeck ? FOUR_COLOR_SUITS : SUIT_COLOR)[card.suit];
+  return cached(`face-${card.rank}${card.suit}-${color}`, () => {
     const [c, ctx] = canvas(CARD_W, CARD_H);
     const g = ctx.createLinearGradient(0, 0, CARD_W, CARD_H);
     g.addColorStop(0, '#ffffff');
@@ -48,7 +49,6 @@ export function cardFace(card: Card): HTMLCanvasElement {
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    const color = SUIT_COLOR[card.suit];
     const sym = SUIT_SYMBOL[card.suit];
     const label = rankLabel(card.rank);
     ctx.fillStyle = color;

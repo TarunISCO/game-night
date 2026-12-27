@@ -26,6 +26,16 @@ const preActionLabels = {
   'check-fold': 'Check/Fold',
   'call-any': 'Call Any',
 } satisfies Record<PokerPreAction, string>;
+const fourColorKey = 'game-night:four-color-deck';
+
+function loadDeckPreference() {
+  try {
+    return { fourColorDeck: window.localStorage.getItem(fourColorKey) === 'on', unsaved: false };
+  } catch (error) {
+    if (!(error instanceof DOMException) || error.name !== 'SecurityError') throw error;
+    return { fourColorDeck: false, unsaved: true };
+  }
+}
 
 export default function LiveRoom({
   roomId,
@@ -47,6 +57,7 @@ export default function LiveRoom({
   const { table, seats, yourSeat, hand, handNumber, turn, turnDeadline, resultsUntil, paused } =
     view;
   const { animation, chipMotion, resultsElapsedMs, tournament } = view;
+  const [{ fourColorDeck, unsaved }, setDeckPreference] = useState(loadDeckPreference);
   const [muted, setMuted] = useState<ReadonlyMap<number, string>>(() => new Map());
   const [showdownSelection, setShowdownSelection] = useState<{
     handNumber: number;
@@ -90,6 +101,7 @@ export default function LiveRoom({
   }
   const model: LiveTableProps = {
     board: hand?.board ?? [],
+    fourColorDeck,
     reactions: reactions.flatMap(({ seat, seatedOrder, reaction }) =>
       !muted.has(seatedOrder) && seats.some((entry) => entry.seatedOrder === seatedOrder)
         ? [{ index: relative(seat), emoji: reactionLabels[reaction].emoji }]
@@ -148,6 +160,21 @@ export default function LiveRoom({
     send('set-pre-action', payload);
   }
 
+  function changeDeck(fourColorDeck: boolean) {
+    try {
+      window.localStorage.setItem(fourColorKey, fourColorDeck ? 'on' : 'off');
+      setDeckPreference({ fourColorDeck, unsaved: false });
+    } catch (error) {
+      if (
+        !(error instanceof DOMException) ||
+        !['SecurityError', 'QuotaExceededError'].includes(error.name)
+      ) {
+        throw error;
+      }
+      setDeckPreference({ fourColorDeck, unsaved: true });
+    }
+  }
+
   return (
     <main className="live-room">
       <div className="live-heading">
@@ -166,6 +193,15 @@ export default function LiveRoom({
           Invite link
           <input readOnly value={invite} onFocus={(event) => event.currentTarget.select()} />
         </label>
+        <label className="check-choice">
+          <input
+            type="checkbox"
+            checked={fourColorDeck}
+            onChange={(event) => changeDeck(event.target.checked)}
+          />
+          Four-color deck
+        </label>
+        {unsaved && <p role="status">Your browser could not save the deck preference.</p>}
       </div>
       <div className="live-layout">
         <div className="table-host live-table">

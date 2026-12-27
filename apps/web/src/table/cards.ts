@@ -14,6 +14,11 @@ export const SUIT_COLOR: Record<Suit, string> = {
   d: '#c8102e',
   c: '#16181d',
 };
+export const FOUR_COLOR_SUITS: Record<Suit, string> = {
+  ...SUIT_COLOR,
+  d: '#0758b5',
+  c: '#087337',
+};
 
 export function rankLabel(rank: string): string {
   return rank === 'T' ? '10' : rank;

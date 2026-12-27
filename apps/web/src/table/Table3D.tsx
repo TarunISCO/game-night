@@ -288,7 +288,17 @@ function Table({ d }: { d: Dims }) {
 
 const backMat = () => canvasMat(cardBack());
 
-function CardMesh({ card, w, highlighted }: { card?: Card; w: number; highlighted?: boolean }) {
+function CardMesh({
+  card,
+  w,
+  highlighted,
+  fourColorDeck,
+}: {
+  card?: Card;
+  w: number;
+  highlighted?: boolean;
+  fourColorDeck?: boolean;
+}) {
   const h = w * 1.4;
   return (
     <>
@@ -302,7 +312,7 @@ function CardMesh({ card, w, highlighted }: { card?: Card; w: number; highlighte
         <mesh
           rotation-x={-Math.PI / 2}
           position-y={0.003}
-          material={canvasMat(cardFace(card))}
+          material={canvasMat(cardFace(card, fourColorDeck))}
           castShadow
         >
           <planeGeometry args={[w, h]} />
@@ -317,6 +327,7 @@ function CardMesh({ card, w, highlighted }: { card?: Card; w: number; highlighte
 
 interface AnimatedCardProps {
   card?: Card;
+  fourColorDeck?: boolean;
   w: number;
   to: V3;
   rotY: number;
@@ -328,6 +339,7 @@ interface AnimatedCardProps {
 
 function AnimatedCard({
   card,
+  fourColorDeck,
   w,
   to,
   rotY,
@@ -356,7 +368,7 @@ function AnimatedCard({
   });
   return (
     <group ref={ref} visible={false}>
-      <CardMesh card={card} w={w} />
+      <CardMesh card={card} w={w} fourColorDeck={fourColorDeck} />
     </group>
   );
 }
@@ -478,6 +490,7 @@ export interface LiveTableProps {
     cards?: readonly [Card, Card];
   }[];
   board: readonly Card[];
+  fourColorDeck: boolean;
   reactions: readonly { index: number; emoji: string }[];
   highlightedCards: readonly Card[];
   pot: number;
@@ -666,6 +679,7 @@ function LiveScene({
             <AnimatedCard
               key={i}
               card={card}
+              fourColorDeck={model.fourColorDeck}
               w={boardW}
               to={position}
               rotY={0}
@@ -678,7 +692,12 @@ function LiveScene({
         }
         return (
           <group key={i} position={position}>
-            <CardMesh card={card} w={boardW} highlighted={highlighted(card)} />
+            <CardMesh
+              card={card}
+              w={boardW}
+              highlighted={highlighted(card)}
+              fourColorDeck={model.fourColorDeck}
+            />
           </group>
         );
       })}
@@ -748,6 +767,7 @@ function LiveScene({
                     <AnimatedCard
                       key={k}
                       card={card}
+                      fourColorDeck={model.fourColorDeck}
                       w={w}
                       to={target}
                       rotY={rotY}
@@ -765,7 +785,12 @@ function LiveScene({
                     rotation-y={rotY}
                     rotation-z={card ? 0 : Math.PI}
                   >
-                    <CardMesh card={card} w={w} highlighted={card && highlighted(card)} />
+                    <CardMesh
+                      card={card}
+                      w={w}
+                      highlighted={card && highlighted(card)}
+                      fourColorDeck={model.fourColorDeck}
+                    />
                   </group>
                 );
               })}
