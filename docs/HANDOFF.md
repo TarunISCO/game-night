@@ -1,6 +1,6 @@
 # Handoff — game-night
 
-_Last updated: 2026-12-27 (poker v1 desktop verification)._ Read this first, then [PLAN.md](./PLAN.md).
+_Last updated: 2026-12-28 (professional room UI redesign)._ Read this first, then [PLAN.md](./PLAN.md).
 
 ## 1. Where we are
 
@@ -71,13 +71,24 @@ Table chat retains the last 50 plain-text messages per room. Seated players can 
 
 In casual rooms the host can `add-bot` (`seat`) or `kick` a bot only between hands. Seat views include `isBot`. The server schedules bot turns after deal/reveal animations and passes only the bot's own hand view to the strategy. A funded connected human is required for each new hand. Bots never inherit host controls; at zero chips they rebuy after results only if rebuys are enabled.
 
-Any new join starts as a spectator in the live table. The side panel labels the mode and offers open seats when entry is allowed. Taking a seat mid-hand does not grant cards or actions until the next deal.
+Any new join starts as a spectator in the live table. Empty seats show a ＋ marker on the table when entry is allowed; its menu offers Sit here, plus Add bot and Copy invite link for the host. Taking a seat mid-hand does not grant cards or actions until the next deal.
 
 The live table's Four-color deck setting colors diamonds blue and clubs green without changing ranks or suit symbols. It is off by default, stored per browser, and applied only to visible card faces. The scripted demo keeps the standard palette.
 
-Sound cues are off by default and saved per browser. The live table synthesizes short tones for deals, board reveals, chip movement, payouts, and the viewer's actionable turn. Sound compares consecutive snapshots, using the room's stable chip-motion ID to avoid repeating a wager or collection on unrelated updates. The first snapshot after join or reconnect establishes a baseline without playing anything. Audio does not change table timing.
+Sound cues are off by default and saved per browser. The live table synthesizes short tones for deals, board reveals, chip movement, payouts, and the viewer's actionable turn. During the last 10 seconds of the viewer's turn, soft ticks play once a second, then twice a second with rising pitch for the last 3 seconds. They are scheduled on the Web Audio clock when the turn starts and cancelled when the viewer acts, the turn changes, or sound is turned off. Sound compares consecutive snapshots, using the room's stable chip-motion ID to avoid repeating a wager or collection on unrelated updates. The first snapshot after join or reconnect establishes a baseline without playing anything. Audio does not change table timing.
 
 The Colyseus room names are `lobby` and `poker`. For development, use the [README](../README.md) server commands. Create `poker` with `name`, `nickname`, a client-generated 16-byte hex `creatorToken`, `inviteOnly`, `limit`, `buyIn`, `smallBlind`, `bigBlind`, and optional `password`, `turnSeconds`, and `rebuys`. For a tournament, set `blindLevelMinutes` to a whole number from 1 to 1440 and omit rebuys. The `tournament` snapshot is populated from the first deal; it reports the current level, the remaining time until a level is due, and the result when finished. Join by room ID with `nickname` and `password` if required; invite-only rooms are not listed. Request a snapshot with `get-view`, and listen for `view` and `room-error`. Commands: `sit` (`seat`), `start`, `set-pause` (`paused`), `kick` (`seat`, `seatedOrder` from the snapshot), `act` (`handNumber`, `turn`, `action`), `show-cards` (`handNumber`), and `rebuy`. Keep creator and reconnect tokens private.
+
+### Room UI (redesign approved by the owner)
+
+The redesign followed an owner-approved layout mockup and shipped in four commits.
+
+- **Lobby.** The Create dialog offers stake presets 10/20 · 1,000, 50/100 · 2,000 (default), and 250/500 · 10,000; these are client presets only. The host is seated automatically. Open tables have a Watch button.
+- **Room bar.** Table name, stakes pill, hand number or tournament level, Copy invite, a Host ▾ menu (pause, manage players), a ⚙ menu (four-color deck, sound, shortcuts), the 💬 drawer toggle with an unread badge, and Leave.
+- **Table.** Seats show D/SB/BB markers and per-seat action badges such as Check, Call, Raise, Fold, All-in, and Thinking…. The engine's PublicPlayer.lastAction drives the action badges. The acting seat has a timed ring and folded seats are dimmed. A hand-strength hint sits beside the viewer's plate (handHint.ts).
+- **Results.** After a hand, a winner banner replaces the pot label and winning seats glow gold.
+- **Dock.** Sits below the table and shows status plus actions. Bet presets are Min, ½ Pot, Pot, and All-in; Pot equals the current bet plus the pot plus the amount to call. Keyboard shortcuts are F, C, R, and Enter. Pre-actions appear when it isn't your turn. Reveal picks use friendly hand names, and a gold next-hand bar counts down.
+- **Drawer.** Chat (the default tab) and Players tabs, with Hand history collapsible under chat. Below 900px it stacks under the table.
 
 ## 3. Pending decisions (ask the owner — do not assume)
 
@@ -87,7 +98,7 @@ The Colyseus room names are `lobby` and `poker`. For development, use the [READM
 
 ## 4. Poker v1 desktop verification and next steps
 
-Formatting, lint, typecheck, all 63 tests, and the production build passed locally and in GitHub CI. Production desktop Chrome checks covered public discovery, invite-only password joins, betting and pre-actions, all-in runouts and settlement, private cards and hand history, spectator access, tournament winners, casual bots, chat and reactions, four-color card textures, and all five optional sounds. Neither late joins nor automatic or reserved-seat reconnects replayed old sounds. The scripted 3D demo remains separate.
+Formatting, lint, typecheck, all 64 tests, and the production build passed locally and in GitHub CI. Production desktop Chrome checks covered public discovery, invite-only password joins, betting and pre-actions, all-in runouts and settlement, private cards and hand history, spectator access, tournament winners, casual bots, chat and reactions, four-color card textures, and all five optional sounds. Neither late joins nor automatic or reserved-seat reconnects replayed old sounds. The scripted 3D demo remains separate.
 
 Poker v1 is on GitHub `main` and has not been deployed. Confirm hosting and deployment with the owner before the friends playtest. Existing mobile browser support is retained; phone-specific polish remains deferred.
 

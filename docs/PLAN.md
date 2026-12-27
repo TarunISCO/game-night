@@ -108,6 +108,7 @@ Tooling: TypeScript strict, ESLint + Prettier, Vitest (rules), Playwright (E2E m
 - Animate wagers from seats and collect chips into the pot alongside existing transitions, without adding a wait.
 - Animate payout chips during the results window without extending it.
 - Live table sound is off by default. Opt in for cues on deals, board reveals, chip movement, payouts, and your turn. The browser saves the preference, and joining or reconnecting does not replay old cues.
+- Room layout (owner-approved redesign): top room bar, the 3D table as the focus, an action dock below the table with bet presets and F/C/R/Enter shortcuts, and a Chat/Players drawer on the right. The table shows blind markers, action badges, a hand-strength hint, a winner banner, and ＋ markers on open seats. A soft countdown tick plays in the last 10 seconds of your turn when sound is on.
 - Design system: dark premium palette, felt color themes, typography, motion durations, sound set.
 - AI art pipeline: generate → you review → optimize (WebP/KTX2) → record source/license in `assets/LICENSES.md`.
 - Accessibility: optional four-color deck (keeps suit symbols and makes diamonds blue and clubs green), system reduced-motion preference, readable font sizes on mobile.
@@ -129,6 +130,7 @@ The poker v1 feature set and multi-client desktop acceptance are complete. Hosti
 
 **Roadmap after v1**
 
+- Card-theme sets chosen at table setup (for example football, cricket, nature, tech), to be confirmed with the owner before design work.
 - v1.1: accounts (Google/Discord), Postgres, persistent balance, daily refills, ranked rooms, stats, leaderboards, achievements, friends list.
 - v1.2: voice chat (evaluate WebRTC P2P vs LiveKit free tier), hand replays & sharing.
 - v2: second card game reusing card infra (Teen Patti → Rummy → UNO-style → Blackjack).
