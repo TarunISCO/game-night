@@ -112,8 +112,17 @@ export interface PokerRoomListing {
   roomId: string;
   clients: number;
   locked: boolean;
-  metadata?: Pick<PokerRoomSettings, 'name' | 'buyIn' | 'limit'> & {
-    passwordRequired: boolean;
-    tournament: boolean;
-  };
+  metadata?: PokerRoomMetadata;
+}
+
+export interface PokerRoomMetadata extends Pick<
+  PokerRoomSettings,
+  'name' | 'buyIn' | 'limit' | 'smallBlind' | 'bigBlind'
+> {
+  passwordRequired: boolean;
+  tournament: boolean;
+  seated: number;
+  maxSeats: number;
+  /** True once the first hand has been dealt; tournament seats are then locked. */
+  started: boolean;
 }

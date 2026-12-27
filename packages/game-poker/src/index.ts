@@ -39,6 +39,7 @@ export type {
   PokerReaction,
   PokerRoomAction,
   PokerRoomListing,
+  PokerRoomMetadata,
   PokerRoomPreAction,
   PokerRoomSettings,
   PokerRoomView,

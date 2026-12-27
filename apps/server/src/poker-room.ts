@@ -17,6 +17,7 @@ import {
   type PokerChipMotion,
   type PokerHandHistoryEntry,
   type PokerPreAction,
+  type PokerRoomMetadata,
   type PokerRoomSettings,
   type PokerRoomView,
   type PokerSeatReaction,
@@ -121,6 +122,7 @@ export class PokerRoom extends Room {
   maxMessagesPerSecond = 20;
   private settings!: PokerRoomSettings;
   private creatorToken: string | undefined;
+  private listedMetadata!: PokerRoomMetadata;
   private passwordProof?: { salt: Buffer; hash: Buffer };
   private host: string | undefined;
   private seatingOrder = 0;
@@ -155,15 +157,10 @@ export class PokerRoom extends Room {
       const salt = randomBytes(16);
       this.passwordProof = { salt, hash: await derivePassword(password, salt) };
     }
+    this.listedMetadata = this.listingMetadata();
     await this.setMatchmaking({
       private: settings.inviteOnly,
-      metadata: {
-        name: settings.name,
-        limit: settings.limit,
-        buyIn: settings.buyIn,
-        passwordRequired: this.passwordProof !== undefined,
-        tournament: settings.blindLevelMinutes !== null,
-      },
+      metadata: this.listedMetadata,
     });
     this.onMessage('get-view', (client) => this.sendView(client));
     this.onMessage('get-chat', (client) => client.send('chat-history', this.chat));
@@ -832,6 +829,29 @@ export class PokerRoom extends Room {
 
   private publish() {
     for (const client of this.clients) this.sendView(client);
+    const metadata = this.listingMetadata();
+    if (JSON.stringify(metadata) !== JSON.stringify(this.listedMetadata)) {
+      this.listedMetadata = metadata;
+      this.setMetadata(metadata).catch((error: unknown) =>
+        console.error('Could not update the room listing', error),
+      );
+    }
+  }
+
+  private listingMetadata(): PokerRoomMetadata {
+    const { smallBlind, bigBlind } = this.tournament?.blinds ?? this.settings;
+    return {
+      name: this.settings.name,
+      limit: this.settings.limit,
+      buyIn: this.settings.buyIn,
+      smallBlind,
+      bigBlind,
+      passwordRequired: this.passwordProof !== undefined,
+      tournament: this.settings.blindLevelMinutes !== null,
+      seated: [...this.members.values()].filter((member) => member.seat !== null).length,
+      maxSeats: MAX_SEATS,
+      started: this.handNumber > 0,
+    };
   }
 
   private reject(client: Client, message: string) {

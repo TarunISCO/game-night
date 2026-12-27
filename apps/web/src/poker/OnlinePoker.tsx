@@ -1,15 +1,25 @@
-import type { BettingLimit, PokerRoomSettings } from '@game-night/game-poker';
-import { lazy, Suspense, useRef, useState, type FormEvent } from 'react';
+import type { PokerRoomListing } from '@game-night/game-poker';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { CreateTableDialog, type CreateTableRequest } from './CreateTableDialog';
 import { limits } from './labels';
 import { tokenKey, useLobby, usePoker } from './usePoker';
 
 const LiveRoom = lazy(() => import('./LiveRoom'));
 
-const isLimit = (value: string): value is BettingLimit => Object.hasOwn(limits, value);
 const newCreatorToken = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('');
+
+function rowAction(room: PokerRoomListing) {
+  const meta = room.metadata;
+  if (room.locked) return { label: 'Full', primary: false, disabled: true };
+  if (meta?.passwordRequired) return { label: 'Enter password', primary: false, disabled: false };
+  const seatsOpen = meta ? meta.seated < meta.maxSeats && !(meta.tournament && meta.started) : true;
+  return seatsOpen
+    ? { label: 'Join', primary: true, disabled: false }
+    : { label: 'Watch', primary: false, disabled: false };
+}
 
 export default function OnlinePoker({ invite }: { invite: string | null }) {
   const {
@@ -28,44 +38,58 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
     send,
   } = usePoker();
   const [nickname, setNickname] = useState('');
-  const [tournament, setTournament] = useState(false);
+  const [nicknameHint, setNicknameHint] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [enteredCode, setEnteredCode] = useState<string | null>(null);
+  const nicknameInput = useRef<HTMLInputElement>(null);
+  const codeInput = useRef<HTMLInputElement>(null);
   const joinPassword = useRef<HTMLInputElement>(null);
+  const autoSitRoom = useRef<string | null>(null);
   const [retry, setRetry] = useState(0);
   const { rooms, status } = useLobby(sdk, !roomId, retry);
   const roomCode = enteredCode ?? invite ?? '';
   const reconnect = invite ? sessionStorage.getItem(tokenKey(invite)) : null;
+  const online = rooms.reduce((total, room) => total + room.clients, 0);
+
+  // "Create & sit down": take seat 1 once the new room's first snapshot arrives.
+  useEffect(() => {
+    if (!snapshot || !roomId || autoSitRoom.current !== roomId) return;
+    autoSitRoom.current = null;
+    if (snapshot.view.yourSeat === null) send('sit', { seat: 0 });
+  }, [snapshot, roomId, send]);
+
+  function needNickname() {
+    if (nickname.trim()) return false;
+    setNicknameHint(true);
+    nicknameInput.current?.focus();
+    return true;
+  }
 
   function join(id: string, password?: string) {
     const code = id.trim();
-    if (code && nickname.trim()) void connect(() => sdk.joinById(code, { nickname, password }));
+    if (!code || needNickname()) return;
+    void connect(() => sdk.joinById(code, { nickname, password }));
   }
 
-  function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const fields = new FormData(event.currentTarget);
-    const limit = String(fields.get('limit'));
-    const password = String(fields.get('password')) || undefined;
-    void connect(() => {
-      if (!isLimit(limit)) throw new Error('Invalid betting structure');
-      const settings: PokerRoomSettings = {
-        name: String(fields.get('name')),
-        inviteOnly: fields.has('inviteOnly'),
-        limit,
-        buyIn: Number(fields.get('buyIn')),
-        rebuys: fields.has('rebuys'),
-        smallBlind: Number(fields.get('smallBlind')),
-        bigBlind: Number(fields.get('bigBlind')),
-        turnSeconds: Number(fields.get('turnSeconds')),
-        blindLevelMinutes: tournament ? Number(fields.get('blindLevelMinutes')) : null,
-      };
-      return sdk.create('poker', {
+  function create({ settings, password }: CreateTableRequest) {
+    if (needNickname()) return;
+    setCreating(false);
+    void connect(async () => {
+      const room = await sdk.create('poker', {
         ...settings,
         nickname,
         password,
         creatorToken: newCreatorToken(),
       });
+      autoSitRoom.current = room.roomId;
+      return room;
     });
+  }
+
+  function focusJoin(code?: string) {
+    if (code !== undefined) setEnteredCode(code);
+    if (joinPassword.current) joinPassword.current.value = '';
+    (code === undefined ? codeInput : joinPassword).current?.focus();
   }
 
   return (
@@ -108,112 +132,165 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
         )
       ) : (
         <main className="lobby">
-          <div className="lobby-intro">
-            <p className="eyebrow">Texas Hold&apos;em</p>
-            <h2>Poker lobby</h2>
-            <p>Play chips only. Create a table with friends or join an open room.</p>
-            <label>
-              Nickname
+          <section className="lobby-hero">
+            <div className="lobby-hero-text">
+              <h2>Texas Hold&apos;em with friends</h2>
+              <p>
+                Play chips only. Create a private table and share the link, or join an open game.
+              </p>
+            </div>
+            <label className="lobby-nickname">
+              Your nickname
               <input
+                ref={nicknameInput}
                 value={nickname}
                 maxLength={24}
+                placeholder="Enter a nickname"
+                aria-invalid={nicknameHint && !nickname.trim()}
                 onChange={(event) => setNickname(event.target.value)}
                 autoComplete="nickname"
               />
+              {nicknameHint && !nickname.trim() && (
+                <small className="field-error">Pick a nickname to create or join a table.</small>
+              )}
             </label>
-            {invite && reconnect && (
+            <div className="lobby-cta">
               <button
-                className="btn"
+                className="btn big"
                 disabled={busy}
-                onClick={() => void resume(invite, reconnect)}
+                onClick={() => {
+                  if (!needNickname()) setCreating(true);
+                }}
               >
-                Resume reserved seat
+                ＋ Create table
               </button>
-            )}
-          </div>
-          <div className="lobby-grid">
-            <section className="online-panel">
-              <h3>Create a table</h3>
-              <form onSubmit={create}>
-                <label>
-                  Table name
-                  <input name="name" autoComplete="off" maxLength={48} required />
-                </label>
-                <label>
-                  Betting structure
-                  <select name="limit">
-                    {Object.entries(limits).map(([value, title]) => (
-                      <option key={value} value={value}>
-                        {title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="buy-in-fields">
-                  <label>
-                    Small blind
-                    <input name="smallBlind" type="number" min="1" defaultValue="5" required />
-                  </label>
-                  <label>
-                    Big blind
-                    <input name="bigBlind" type="number" min="1" defaultValue="10" required />
-                  </label>
-                  <label>
-                    Buy-in
-                    <input name="buyIn" type="number" min="1" defaultValue="200" required />
-                  </label>
-                  <label>
-                    Turn seconds
-                    <input name="turnSeconds" type="number" min="1" defaultValue="20" required />
-                  </label>
-                </div>
-                <label className="check-choice">
-                  <input
-                    type="checkbox"
-                    checked={tournament}
-                    onChange={(event) => setTournament(event.target.checked)}
-                  />{' '}
-                  Single-table tournament
-                </label>
-                {tournament && (
-                  <label>
-                    Minutes per blind level
-                    <input
-                      name="blindLevelMinutes"
-                      type="number"
-                      min="1"
-                      max="1440"
-                      defaultValue="5"
-                      required
-                    />
-                  </label>
-                )}
-                <label className="check-choice">
-                  <input type="checkbox" name="inviteOnly" defaultChecked /> Invite only
-                </label>
-                <label>
-                  Table password (optional)
-                  <input
-                    name="password"
-                    type="password"
-                    autoComplete="new-password"
-                    maxLength={128}
-                  />
-                </label>
-                {tournament ? (
-                  <p>Seats lock at the first deal. No rebuys.</p>
-                ) : (
-                  <label className="check-choice">
-                    <input type="checkbox" name="rebuys" /> Allow rebuys at zero chips
-                  </label>
-                )}
-                <button className="btn" disabled={busy || !nickname.trim()}>
-                  Create table
+              <button className="btn secondary big" onClick={() => focusJoin()}>
+                Join with code
+              </button>
+            </div>
+          </section>
+
+          <section className="lobby-tables panel" aria-labelledby="open-tables">
+            <header>
+              <h3 id="open-tables">Open tables</h3>
+              {!status && (
+                <span className="pill">
+                  {rooms.length} {rooms.length === 1 ? 'table' : 'tables'} · {online} online
+                </span>
+              )}
+            </header>
+            {status ? (
+              <div className="lobby-empty">
+                <p role="status">{status}</p>
+                <button className="btn secondary" onClick={() => setRetry((value) => value + 1)}>
+                  Retry lobby
                 </button>
-              </form>
-            </section>
-            <section className="online-panel">
-              <h3>Join a table</h3>
+              </div>
+            ) : rooms.length === 0 ? (
+              <div className="lobby-empty">
+                <p>No public tables are open right now.</p>
+                <button className="btn" onClick={() => !needNickname() && setCreating(true)}>
+                  Start one
+                </button>
+              </div>
+            ) : (
+              <table className="table-list">
+                <thead>
+                  <tr>
+                    <th>Table</th>
+                    <th>Game</th>
+                    <th>Stakes</th>
+                    <th>Seats</th>
+                    <th>
+                      <span className="visually-hidden">Action</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rooms.map((room) => {
+                    const meta = room.metadata;
+                    const action = rowAction(room);
+                    return (
+                      <tr key={room.roomId}>
+                        <td>
+                          <strong>{meta?.name ?? room.roomId}</strong>
+                          {meta?.tournament && <span className="pill gold">Tournament</span>}
+                          {meta?.passwordRequired && (
+                            <span
+                              className="lock"
+                              aria-label="Password required"
+                              title="Password required"
+                            >
+                              🔒
+                            </span>
+                          )}
+                          <small>
+                            {meta?.tournament && meta.started
+                              ? 'In progress · seats locked'
+                              : `${room.clients} online`}
+                          </small>
+                        </td>
+                        <td>{meta ? limits[meta.limit] : '—'}</td>
+                        <td>
+                          {meta
+                            ? `${meta.smallBlind.toLocaleString()}/${meta.bigBlind.toLocaleString()} · ${meta.buyIn.toLocaleString()}`
+                            : '—'}
+                        </td>
+                        <td>
+                          {meta && (
+                            <span
+                              className="seat-meter"
+                              aria-label={`${meta.seated} of ${meta.maxSeats} seats taken`}
+                            >
+                              <span aria-hidden="true">
+                                {Array.from({ length: meta.maxSeats }, (_, index) => (
+                                  <i key={index} className={index < meta.seated ? 'taken' : ''} />
+                                ))}
+                              </span>
+                              <small>
+                                {meta.seated}/{meta.maxSeats}
+                              </small>
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <button
+                            className={action.primary ? 'btn' : 'btn secondary'}
+                            disabled={busy || action.disabled}
+                            onClick={() =>
+                              meta?.passwordRequired ? focusJoin(room.roomId) : join(room.roomId)
+                            }
+                          >
+                            {action.label}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+            <p className="lobby-footnote">
+              Link-only tables aren&apos;t listed. Ask your host for the invite link or code.
+            </p>
+          </section>
+
+          <aside className="lobby-side">
+            {invite && reconnect && (
+              <section className="panel">
+                <h3>Resume your seat</h3>
+                <p>Your seat at table {invite} may still be reserved.</p>
+                <button
+                  className="btn wide"
+                  disabled={busy}
+                  onClick={() => void resume(invite, reconnect)}
+                >
+                  Resume seat
+                </button>
+              </section>
+            )}
+            <section className="panel">
+              <h3>Join with code</h3>
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -223,6 +300,7 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
                 <label>
                   Room code
                   <input
+                    ref={codeInput}
                     value={roomCode}
                     onChange={(event) => {
                       setEnteredCode(event.target.value);
@@ -233,63 +311,24 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
                   />
                 </label>
                 <label>
-                  Table password (if required)
+                  Password (if required)
                   <input ref={joinPassword} type="password" autoComplete="off" maxLength={128} />
                 </label>
-                <button className="btn" disabled={busy || !nickname.trim()}>
-                  Join by code
+                <button className="btn wide" disabled={busy}>
+                  Join table
                 </button>
               </form>
-              <h3>Public tables</h3>
-              {status ? (
-                <div>
-                  <p role="status">{status}</p>
-                  <button className="btn secondary" onClick={() => setRetry((value) => value + 1)}>
-                    Retry lobby
-                  </button>
-                </div>
-              ) : rooms.length === 0 ? (
-                <p>No public tables are open.</p>
-              ) : (
-                <ul className="public-list">
-                  {rooms.map((room) => (
-                    <li key={room.roomId}>
-                      <div>
-                        <strong>{room.metadata?.name ?? room.roomId}</strong>
-                        <p>
-                          {room.metadata
-                            ? `${limits[room.metadata.limit]} · ${room.metadata.buyIn} chips · `
-                            : ''}
-                          {room.clients} online
-                          {room.metadata?.tournament ? ' · Tournament' : ''}
-                          {room.metadata?.passwordRequired ? ' · Password required' : ''}
-                        </p>
-                      </div>
-                      <button
-                        className="btn secondary"
-                        disabled={busy || room.locked || !nickname.trim()}
-                        onClick={() => {
-                          if (!room.metadata?.passwordRequired) {
-                            join(room.roomId);
-                            return;
-                          }
-                          setEnteredCode(room.roomId);
-                          if (joinPassword.current) {
-                            joinPassword.current.value = '';
-                            joinPassword.current.focus();
-                          }
-                        }}
-                      >
-                        {room.metadata?.passwordRequired ? 'Enter password' : 'Join'}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
             </section>
-          </div>
+          </aside>
         </main>
       )}
+      <CreateTableDialog
+        open={creating && !roomId}
+        busy={busy}
+        defaultName={nickname.trim() ? `${nickname.trim()}'s table` : ''}
+        onClose={() => setCreating(false)}
+        onCreate={create}
+      />
     </div>
   );
 }

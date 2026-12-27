@@ -275,6 +275,21 @@ it('lists public tables but never advertises invite-only tables or creator token
     expect(rooms.map(({ roomId }) => roomId)).toContain(publicHost.roomId);
     expect(rooms.map(({ roomId }) => roomId)).not.toContain(privateHost.roomId);
     expect(JSON.stringify(rooms)).not.toContain(publicSetup.creatorToken);
+    expect(rooms.find(({ roomId }) => roomId === publicHost.roomId)?.metadata).toMatchObject({
+      smallBlind: 5,
+      bigBlind: 10,
+      seated: 0,
+      maxSeats: 8,
+      started: false,
+    });
+
+    const updated = message<[string, { metadata?: { seated: number } }]>(
+      lobby,
+      '+',
+      ([id, room]) => id === publicHost.roomId && room.metadata?.seated === 1,
+    );
+    await sit(publicHost, 2);
+    await updated;
   } finally {
     await Promise.all([lobby.leave(), publicHost.leave(), privateHost.leave()]);
   }
