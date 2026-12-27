@@ -8,6 +8,7 @@ import {
   type PokerSeatReaction,
 } from '@game-night/game-poker';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { usePokerSound } from './usePokerSound';
 
 export const inviteHash = (id: string) => `#/room/${id}`;
 export const tokenKey = (id: string) => `game-night:reconnect:${id}`;
@@ -36,6 +37,7 @@ export function usePoker() {
   const [connected, setConnected] = useState(false);
   const current = useRef<Room | null>(null);
   const mounted = useRef(false);
+  const sound = usePokerSound();
 
   useEffect(() => {
     mounted.current = true;
@@ -69,6 +71,7 @@ export function usePoker() {
     if (busy || current.current) return;
     setBusy(true);
     setError(null);
+    if (sound.settings.enabled) sound.start();
     try {
       const joined = await open();
       if (!mounted.current) {
@@ -82,8 +85,14 @@ export function usePoker() {
       const saveToken = () =>
         sessionStorage.setItem(tokenKey(joined.roomId), joined.reconnectionToken);
       saveToken();
+      // Seed from the first snapshot after joining or reconnecting, not from an old turn.
+      let previousView: PokerRoomView | null = null;
       joined.onMessage('view', (view: PokerRoomView) => {
-        if (current.current === joined) setSnapshot({ view, receivedAt: performance.now() });
+        if (current.current !== joined) return;
+        const previous = previousView;
+        previousView = view;
+        setSnapshot({ view, receivedAt: performance.now() });
+        if (previous) sound.play(previous, view);
       });
       joined.onMessage('chat-history', (messages: PokerChatMessage[]) => {
         if (current.current === joined) setChat(messages);
@@ -105,6 +114,7 @@ export function usePoker() {
       joined.onMessage('room-error', ({ message }: { message: string }) => setError(message));
       joined.onDrop(() => setConnected(false));
       joined.onReconnect(() => {
+        previousView = null;
         saveToken();
         setConnected(true);
         joined.send('get-view');
@@ -112,6 +122,7 @@ export function usePoker() {
       });
       joined.onLeave((code, reason) => {
         if (current.current !== joined) return;
+        sound.stop();
         current.current = null;
         setRoomId(null);
         setSnapshot(null);
@@ -128,6 +139,7 @@ export function usePoker() {
       joined.send('get-view');
       joined.send('get-chat');
     } catch (failure) {
+      sound.stop();
       if (mounted.current) setError(errorMessage(failure));
     } finally {
       if (mounted.current) setBusy(false);
@@ -139,6 +151,7 @@ export function usePoker() {
     if (!active) return;
     setBusy(true);
     current.current = null;
+    sound.stop();
     sessionStorage.removeItem(tokenKey(active.roomId));
     try {
       await active.leave();
@@ -189,6 +202,7 @@ export function usePoker() {
     snapshot,
     chat,
     reactions,
+    sound: sound.settings,
     busy,
     connected,
     error,

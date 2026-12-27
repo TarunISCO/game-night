@@ -573,6 +573,8 @@ it('opens a full turn after dealing and revealing cards, but not after every act
       turn: deal.turn,
       hand: { legalActions: expect.arrayContaining([{ type: 'call', amount: 5 }]) },
     });
+    expect(deal.chipMotion).not.toBeNull();
+    expect(first.chipMotion?.id).toBe(deal.chipMotion?.id);
 
     const sameStreet = message<PokerRoomView>(bigBlind, 'view', (v) => v.turn > first.turn);
     button.send('act', { handNumber: 1, turn: first.turn, action: { type: 'call' } });
@@ -583,6 +585,7 @@ it('opens a full turn after dealing and revealing cards, but not after every act
       turnDeadline: expect.any(Number),
       hand: { street: 'preflop' },
     });
+    expect(checked.chipMotion!.id).toBeGreaterThan(first.chipMotion!.id);
 
     const flop = message<PokerRoomView>(bigBlind, 'view', (v) => v.hand?.street === 'flop');
     bigBlind.send('act', { handNumber: 1, turn: checked.turn, action: { type: 'check' } });
@@ -599,6 +602,7 @@ it('opens a full turn after dealing and revealing cards, but not after every act
       wagers: [],
       collected: [{ amount: 10 }, { amount: 10 }],
     });
+    expect(revealing.chipMotion!.id).toBeGreaterThan(checked.chipMotion!.id);
     const flopTurn = await readyTurn(bigBlind);
     expect(
       performance.now() - flopReceivedAt + revealing.animation!.elapsedMs,

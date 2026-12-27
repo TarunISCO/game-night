@@ -1,6 +1,6 @@
 # Handoff — game-night
 
-_Last updated: 2026-12-27 (four-color deck)._ Read this first, then [PLAN.md](./PLAN.md).
+_Last updated: 2026-12-27 (opt-in sound cues)._ Read this first, then [PLAN.md](./PLAN.md).
 
 ## 1. Where we are
 
@@ -73,6 +73,8 @@ Any new join starts as a spectator in the live table. The side panel labels the 
 
 The live table's Four-color deck setting colors diamonds blue and clubs green without changing ranks or suit symbols. It is off by default, stored per browser, and applied only to visible card faces. The scripted demo keeps the standard palette.
 
+Sound cues are off by default and saved per browser. The live table synthesizes short tones for deals, board reveals, chip movement, payouts, and the viewer's actionable turn. Sound compares consecutive snapshots, using the room's stable chip-motion ID to avoid repeating a wager or collection on unrelated updates. The first snapshot after join or reconnect establishes a baseline without playing anything. Audio does not change table timing.
+
 The Colyseus room names are `lobby` and `poker`. For development, use the [README](../README.md) server commands. Create `poker` with `name`, `nickname`, a client-generated 16-byte hex `creatorToken`, `inviteOnly`, `limit`, `buyIn`, `smallBlind`, `bigBlind`, and optional `password`, `turnSeconds`, and `rebuys`. For a tournament, set `blindLevelMinutes` to a whole number from 1 to 1440 and omit rebuys. The `tournament` snapshot is populated from the first deal; it reports the current level, the remaining time until a level is due, and the result when finished. Join by room ID with `nickname` and `password` if required; invite-only rooms are not listed. Request a snapshot with `get-view`, and listen for `view` and `room-error`. Commands: `sit` (`seat`), `start`, `set-pause` (`paused`), `kick` (`seat`, `seatedOrder` from the snapshot), `act` (`handNumber`, `turn`, `action`), `show-cards` (`handNumber`), and `rebuy`. Keep creator and reconnect tokens private.
 
 ## 3. Pending decisions (ask the owner — do not assume)
@@ -83,10 +85,10 @@ The Colyseus room names are `lobby` and `poker`. For development, use the [READM
 
 ## 4. Next step — Poker v1 desktop polish and release verification
 
-- Finish opt-in sound cues. Keep existing mobile support; defer mobile-specific polish.
 - Verify the full poker flow on desktop before release. Confirm hosting before deploying.
+- Keep existing mobile support; defer mobile-specific polish.
 
-Formatting, lint, typecheck, all 63 tests, and the production build passed. Desktop browser checks covered tournaments, pre-actions, best-five highlighting, participant-only history, chat and reactions, bots, spectator seating, and changing and restoring deck colors on the same hand. The scripted demo remains separate. The app has not been deployed.
+Formatting, lint, typecheck, all 63 tests, and the production build passed. Desktop browser checks covered tournaments, pre-actions, best-five highlighting, participant-only history, chat and reactions, bots, spectator seating, deck colors and persistence, and all five opt-in sounds without replay on a late join or reserved-seat reconnect. The scripted demo remains separate. The app has not been deployed.
 
 ## 5. Environment & gotchas
 
@@ -105,7 +107,7 @@ Formatting, lint, typecheck, all 63 tests, and the production build passed. Desk
 - Placeholder procedural art → replace with reviewed AI art (log sources in `assets/LICENSES.md`).
 - Measure FPS and check card and label readability on real phones in portrait and landscape. Run `pnpm dev` and use the printed Network URL on the same Wi-Fi.
 - Pedestal/floor visible below the table in landscape; camera framing heuristic in `CameraRig` could be tuned.
-- No sounds or haptics yet.
+- Scripted demo audio and mobile haptics are not implemented.
 
 ## 7. Working agreement with the owner
 

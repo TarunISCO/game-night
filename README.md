@@ -46,6 +46,8 @@ In casual rooms, the host can add or remove labeled bots between hands. You can 
 
 Enable **Four-color deck** to make clubs green and diamonds blue on your live table. The setting is saved in your browser and does not affect other players.
 
+Enable **Sound cues** for deals, newly revealed board cards, chip movement, payouts, and your turn. Sounds are off by default and the preference is saved in your browser. Joining or reconnecting does not replay cues from the current hand.
+
 The server listens on `127.0.0.1:2567` by default (`HOST` and `PORT` override this). The local Vite proxy forwards matchmaking and WebSocket traffic to that address. To deploy separately, set `VITE_GAME_SERVER_URL` at web build time or serve the server behind the same-origin `/poker-server` prefix. Use HTTPS and secure WebSockets for non-local deployment so credentials are protected in transit.
 
 The **3D demo** link opens the scripted table without needing the server.

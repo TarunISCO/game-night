@@ -38,7 +38,7 @@ Repo / working title: **game-night** (final brand name still TBD).
 Browser (React + Vite + TS)
   ├─ UI shell (lobby, rooms, chat, settings)  — React + Tailwind
   ├─ Table renderer (React Three Fiber + three.js)
-  ├─ Audio (Howler.js), animation (GSAP / framer-motion)
+  ├─ Procedural Web Audio cues and server-timed table animations
   └─ Colyseus client  ── WebSocket ──┐
                                      ▼
 Node server (Colyseus)
@@ -107,6 +107,7 @@ Tooling: TypeScript strict, ESLint + Prettier, Vitest (rules), Playwright (E2E m
 - In multiplayer, open betting and start the full turn clock after a short, server-timed deal or board reveal. Actions on the same street do not wait. Keep the full results window after an all-in runout or showdown reveal.
 - Animate wagers from seats and collect chips into the pot alongside existing transitions, without adding a wait.
 - Animate payout chips during the results window without extending it.
+- Live table sound is off by default. Opt in for cues on deals, board reveals, chip movement, payouts, and your turn. The browser saves the preference, and joining or reconnecting does not replay old cues.
 - Design system: dark premium palette, felt color themes, typography, motion durations, sound set.
 - AI art pipeline: generate → you review → optimize (WebP/KTX2) → record source/license in `assets/LICENSES.md`.
 - Accessibility: optional four-color deck (keeps suit symbols and makes diamonds blue and clubs green), system reduced-motion preference, readable font sizes on mobile.

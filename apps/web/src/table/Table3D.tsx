@@ -497,7 +497,7 @@ export interface LiveTableProps {
   dealer: number | null;
   active: number | null;
   animation: (PokerCardAnimation & { startedAt: number }) | null;
-  chipMotion: (Omit<PokerChipMotion, 'elapsedMs'> & { startedAt: number }) | null;
+  chipMotion: (Omit<PokerChipMotion, 'elapsedMs' | 'id'> & { startedAt: number }) | null;
   payout: { startedAt: number; awards: readonly [index: number, amount: number][] } | null;
 }
 

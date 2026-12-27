@@ -44,6 +44,7 @@ export interface PokerCardAnimation {
 }
 
 export interface PokerChipMotion {
+  id: number;
   elapsedMs: number;
   wagers: readonly ChipAward[];
   collected: readonly ChipAward[];

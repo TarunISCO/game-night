@@ -18,6 +18,7 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
     snapshot,
     chat,
     reactions,
+    sound,
     busy,
     connected,
     error,
@@ -95,6 +96,7 @@ export default function OnlinePoker({ invite }: { invite: string | null }) {
               {...snapshot}
               chat={chat}
               reactions={reactions}
+              sound={sound}
               connected={connected}
               send={send}
             />

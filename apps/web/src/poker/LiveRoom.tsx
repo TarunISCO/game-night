@@ -17,7 +17,9 @@ import { rankLabel, SUIT_SYMBOL } from '../table/cards';
 import { LiveTable3D, type LiveTableProps } from '../table/Table3D';
 import { limits, reactionLabels } from './labels';
 import TableChat from './TableChat';
+import { useLocalToggle } from './useLocalToggle';
 import { inviteHash } from './usePoker';
+import type { PokerSoundSettings } from './usePokerSound';
 
 const cardText = (card: Card) => `${rankLabel(card.rank)}${SUIT_SYMBOL[card.suit]}`;
 const seatName = (names: PokerRoomView['handNames'], seat: number) =>
@@ -26,16 +28,6 @@ const preActionLabels = {
   'check-fold': 'Check/Fold',
   'call-any': 'Call Any',
 } satisfies Record<PokerPreAction, string>;
-const fourColorKey = 'game-night:four-color-deck';
-
-function loadDeckPreference() {
-  try {
-    return { fourColorDeck: window.localStorage.getItem(fourColorKey) === 'on', unsaved: false };
-  } catch (error) {
-    if (!(error instanceof DOMException) || error.name !== 'SecurityError') throw error;
-    return { fourColorDeck: false, unsaved: true };
-  }
-}
 
 export default function LiveRoom({
   roomId,
@@ -43,6 +35,7 @@ export default function LiveRoom({
   receivedAt,
   chat,
   reactions,
+  sound,
   connected,
   send,
 }: {
@@ -51,13 +44,14 @@ export default function LiveRoom({
   receivedAt: number;
   chat: readonly PokerChatMessage[];
   reactions: readonly PokerSeatReaction[];
+  sound: PokerSoundSettings;
   connected: boolean;
   send: (type: string, payload?: unknown) => void;
 }) {
   const { table, seats, yourSeat, hand, handNumber, turn, turnDeadline, resultsUntil, paused } =
     view;
   const { animation, chipMotion, resultsElapsedMs, tournament } = view;
-  const [{ fourColorDeck, unsaved }, setDeckPreference] = useState(loadDeckPreference);
+  const deck = useLocalToggle('game-night:four-color-deck');
   const [muted, setMuted] = useState<ReadonlyMap<number, string>>(() => new Map());
   const [showdownSelection, setShowdownSelection] = useState<{
     handNumber: number;
@@ -101,7 +95,7 @@ export default function LiveRoom({
   }
   const model: LiveTableProps = {
     board: hand?.board ?? [],
-    fourColorDeck,
+    fourColorDeck: deck.enabled,
     reactions: reactions.flatMap(({ seat, seatedOrder, reaction }) =>
       !muted.has(seatedOrder) && seats.some((entry) => entry.seatedOrder === seatedOrder)
         ? [{ index: relative(seat), emoji: reactionLabels[reaction].emoji }]
@@ -160,21 +154,6 @@ export default function LiveRoom({
     send('set-pre-action', payload);
   }
 
-  function changeDeck(fourColorDeck: boolean) {
-    try {
-      window.localStorage.setItem(fourColorKey, fourColorDeck ? 'on' : 'off');
-      setDeckPreference({ fourColorDeck, unsaved: false });
-    } catch (error) {
-      if (
-        !(error instanceof DOMException) ||
-        !['SecurityError', 'QuotaExceededError'].includes(error.name)
-      ) {
-        throw error;
-      }
-      setDeckPreference({ fourColorDeck, unsaved: true });
-    }
-  }
-
   return (
     <main className="live-room">
       <div className="live-heading">
@@ -193,15 +172,27 @@ export default function LiveRoom({
           Invite link
           <input readOnly value={invite} onFocus={(event) => event.currentTarget.select()} />
         </label>
-        <label className="check-choice">
-          <input
-            type="checkbox"
-            checked={fourColorDeck}
-            onChange={(event) => changeDeck(event.target.checked)}
-          />
-          Four-color deck
-        </label>
-        {unsaved && <p role="status">Your browser could not save the deck preference.</p>}
+        <div className="live-preferences">
+          <label className="check-choice">
+            <input
+              type="checkbox"
+              checked={deck.enabled}
+              onChange={(event) => deck.change(event.target.checked)}
+            />
+            Four-color deck
+          </label>
+          <label className="check-choice">
+            <input
+              type="checkbox"
+              checked={sound.enabled}
+              onChange={(event) => sound.change(event.target.checked)}
+            />
+            Sound cues
+          </label>
+          {deck.unsaved && <p role="status">Your browser could not save the deck preference.</p>}
+          {sound.unsaved && <p role="status">Your browser could not save the sound preference.</p>}
+          {sound.issue && <p role="status">{sound.issue}</p>}
+        </div>
       </div>
       <div className="live-layout">
         <div className="table-host live-table">

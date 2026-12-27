@@ -139,6 +139,7 @@ export class PokerRoom extends Room {
   private paused = false;
   private tournament: Tournament | null = null;
   private animation: (Omit<PokerCardAnimation, 'elapsedMs'> & { startedAt: number }) | null = null;
+  private chipMotionId = 0;
   private chipMotion: (Omit<PokerChipMotion, 'elapsedMs'> & { startedAt: number }) | null = null;
   private turnDeadline: number | null = null;
   private results: { startedAt: number; until: number } | null = null;
@@ -672,7 +673,12 @@ export class PokerRoom extends Room {
       }
     }
     if (wagers.length || collected.length) {
-      this.chipMotion = { startedAt: performance.now(), wagers, collected };
+      this.chipMotion = {
+        id: ++this.chipMotionId,
+        startedAt: performance.now(),
+        wagers,
+        collected,
+      };
     } else if (closedStreet) {
       this.chipMotion = null;
     }
@@ -803,6 +809,7 @@ export class PokerRoom extends Room {
         showdownMs: animation.showdownMs,
       },
       chipMotion: chipMotion && {
+        id: chipMotion.id,
         elapsedMs: performance.now() - chipMotion.startedAt,
         wagers: chipMotion.wagers,
         collected: chipMotion.collected,

@@ -262,6 +262,11 @@ body {
   width: min(100%, 320px);
 }
 
+.live-preferences {
+  display: grid;
+  gap: 6px;
+}
+
 .live-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(220px, 290px);
