@@ -125,6 +125,8 @@ Tooling: TypeScript strict, ESLint + Prettier, Vitest (rules), Playwright (E2E m
 | 11–12 | Multi-client E2E tests, polish pass, deploy to free hosting                  |
 | 13–14 | Friends playtest → bug fixes & tuning                                        |
 
+The poker v1 feature set and multi-client desktop acceptance are complete. Hosting selection, deployment, and the friends playtest are still pending.
+
 **Roadmap after v1**
 
 - v1.1: accounts (Google/Discord), Postgres, persistent balance, daily refills, ranked rooms, stats, leaderboards, achievements, friends list.

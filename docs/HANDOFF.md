@@ -1,17 +1,19 @@
 # Handoff — game-night
 
-_Last updated: 2026-12-27 (opt-in sound cues)._ Read this first, then [PLAN.md](./PLAN.md).
+_Last updated: 2026-12-27 (poker v1 desktop verification)._ Read this first, then [PLAN.md](./PLAN.md).
 
 ## 1. Where we are
 
-| Milestone (PLAN §7)                        | Status                                   |
-| ------------------------------------------ | ---------------------------------------- |
-| Day 1 — repo, monorepo tooling, CI, GitHub | ✅ Done                                  |
-| Day 1–2 — renderer comparison              | ✅ 3D chosen and promoted                |
-| Day 2–4 — poker rules engine               | ✅ NL/PL/FL, settlement, and showdown    |
-| Day 4–6 — multiplayer server               | Rooms, host controls, and tournaments    |
-| Day 6–9 — browser table                    | Lobby, live controls, and 3D state wired |
-| Later milestones                           | Not started                              |
+| Milestone (PLAN §7)                        | Status                                       |
+| ------------------------------------------ | -------------------------------------------- |
+| Day 1 — repo, monorepo tooling, CI, GitHub | ✅ Done                                      |
+| Day 1–2 — renderer comparison              | ✅ 3D chosen and promoted                    |
+| Day 2–4 — poker rules engine               | ✅ NL/PL/FL, settlement, and showdown        |
+| Day 4–6 — multiplayer server               | Rooms, host controls, and tournaments        |
+| Day 6–9 — browser table                    | Live 3D table, controls, and preferences     |
+| Day 9–10 — social play                     | Chat, reactions, spectators, and casual bots |
+| Day 11–12 — verification and deploy        | Desktop verified; deployment pending         |
+| Day 13–14 — friends playtest               | Not started                                  |
 
 ## 2. What exists
 
@@ -83,12 +85,11 @@ The Colyseus room names are `lobby` and `poker`. For development, use the [READM
 2. **License** for the public repo (none chosen yet → currently "all rights reserved" by default).
 3. Hosting provider (at deploy time), second game, achievements/cosmetics (v1.1).
 
-## 4. Next step — Poker v1 desktop polish and release verification
+## 4. Poker v1 desktop verification and next steps
 
-- Verify the full poker flow on desktop before release. Confirm hosting before deploying.
-- Keep existing mobile support; defer mobile-specific polish.
+Formatting, lint, typecheck, all 63 tests, and the production build passed locally and in GitHub CI. Production desktop Chrome checks covered public discovery, invite-only password joins, betting and pre-actions, all-in runouts and settlement, private cards and hand history, spectator access, tournament winners, casual bots, chat and reactions, four-color card textures, and all five optional sounds. Neither late joins nor automatic or reserved-seat reconnects replayed old sounds. The scripted 3D demo remains separate.
 
-Formatting, lint, typecheck, all 63 tests, and the production build passed. Desktop browser checks covered tournaments, pre-actions, best-five highlighting, participant-only history, chat and reactions, bots, spectator seating, deck colors and persistence, and all five opt-in sounds without replay on a late join or reserved-seat reconnect. The scripted demo remains separate. The app has not been deployed.
+Poker v1 is on GitHub `main` and has not been deployed. Confirm hosting and deployment with the owner before the friends playtest. Existing mobile browser support is retained; phone-specific polish remains deferred.
 
 ## 5. Environment & gotchas
 
