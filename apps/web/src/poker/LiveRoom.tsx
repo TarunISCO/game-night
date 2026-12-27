@@ -100,6 +100,25 @@ export default function LiveRoom({
       awards.set(index, (awards.get(index) ?? 0) + amount);
     }
   }
+  const winnings = new Map<number, number>();
+  for (const pot of hand?.settlement?.pots ?? []) {
+    for (const { seat, amount } of pot.awards)
+      winnings.set(seat, (winnings.get(seat) ?? 0) + amount);
+  }
+  const results = summary && !animation && winnings.size > 0;
+  const showdownHint = (seat: number) => {
+    const shown = showdown.find((entry) => entry.seat === seat);
+    return shown ? handHint(shown.holeCards, hand?.board ?? []) : null;
+  };
+  const topWinner = hand?.settlement?.pots[0]?.awards[0]?.seat;
+  const banner = results
+    ? {
+        title: [...winnings]
+          .map(([seat, amount]) => `${nickname(seat)} wins ${fmt(amount)}`)
+          .join(' · '),
+        detail: topWinner === undefined ? null : showdownHint(topWinner),
+      }
+    : null;
   const liveHand = hand && !summary ? hand : null;
   const visibleBoard = hand?.board.slice(0, animation?.boardFrom) ?? [];
   const blinds = new Map<number, 'SB' | 'BB'>();
@@ -165,6 +184,7 @@ export default function LiveRoom({
     }));
   const model: LiveTableProps = {
     openSeats,
+    banner,
     turnTimer:
       turnDeadline !== null && liveHand && !animation
         ? { deadline: turnDeadline, totalMs: table.turnSeconds * 1000 }
@@ -211,6 +231,7 @@ export default function LiveRoom({
         blind: blinds.get(seat) ?? null,
         badge: badge(seat),
         hint: seat === yourSeat ? hint : null,
+        winner: results && winnings.has(seat),
         hasCards: !!player && !player.folded && (!summary || !!cards),
         cards: cards ?? undefined,
       };
@@ -322,9 +343,11 @@ export default function LiveRoom({
       title: award ? `${nickname(award.seat)} wins ${fmt(award.amount)}` : 'Hand complete',
       detail:
         resultsUntil !== null ? (
-          <>
-            Next hand in <Countdown key={resultsUntil} deadline={resultsUntil} />
-          </>
+          <NextHandTimer
+            key={resultsUntil}
+            deadline={resultsUntil}
+            elapsedMs={(resultsElapsedMs ?? 0) + performance.now() - receivedAt}
+          />
         ) : paused ? (
           'Dealing is paused.'
         ) : tournamentFinished ? (
@@ -339,16 +362,20 @@ export default function LiveRoom({
       <>
         {showdown.length > 0 && (
           <div className="showdown-picks" role="group" aria-label="Revealed showdown hands">
-            {showdown.map(({ seat, holeCards, category }) => (
+            {showdown.map(({ seat, holeCards, bestFive }) => (
               <button
                 key={seat}
                 className={highlighted?.seat === seat ? 'toggle on' : 'toggle'}
                 aria-pressed={highlighted?.seat === seat}
-                title={`Best five: ${highlighted?.seat === seat ? highlighted.bestFive.map(cardText).join(' ') : ''}`}
+                title={`Highlight best five: ${bestFive.map(cardText).join(' ')}`}
                 onClick={() => setShowdownSelection({ handNumber, seat })}
               >
-                <b>{nickname(seat)}</b> {holeCards.map(cardText).join(' ')} ·{' '}
-                {category.replaceAll('-', ' ')}
+                <b>
+                  {winnings.has(seat) && '🏆 '}
+                  {nickname(seat)}
+                </b>{' '}
+                <span className="pick-cards">{holeCards.map(cardText).join(' ')}</span>
+                <small>{showdownHint(seat)}</small>
               </button>
             ))}
           </div>
@@ -359,7 +386,7 @@ export default function LiveRoom({
             disabled={!connected}
             onClick={() => send('show-cards', { handNumber })}
           >
-            Show my cards
+            👁 Show my cards
           </button>
         )}
       </>
@@ -590,21 +617,34 @@ function useNow(intervalMs: number) {
   return now;
 }
 
-function Countdown({ deadline }: { deadline: number }) {
-  const now = useNow(200);
-  return <>{Math.max(0, Math.ceil((deadline - now) / 1000))}s</>;
+function NextHandTimer({ deadline, elapsedMs }: { deadline: number; elapsedMs: number }) {
+  // Fixed when the results phase begins (the component is keyed by deadline), so the bar
+  // starts at the right fraction even when joining mid-results.
+  const [totalMs] = useState(() => Math.max(1, deadline - Date.now() + elapsedMs));
+  return <TurnTimer deadline={deadline} totalMs={totalMs} label="Next hand in" />;
 }
 
-function TurnTimer({ deadline, totalMs }: { deadline: number; totalMs: number }) {
+function TurnTimer({
+  deadline,
+  totalMs,
+  label,
+}: {
+  deadline: number;
+  totalMs: number;
+  label?: string;
+}) {
   const now = useNow(250);
   const remaining = Math.max(0, deadline - now);
   const fraction = totalMs > 0 ? Math.min(1, remaining / totalMs) : 0;
   return (
-    <div className="timer" data-low={remaining <= 5000 || undefined}>
+    <div className="timer" data-low={(!label && remaining <= 5000) || undefined}>
       <div className="timer-bar" aria-hidden="true">
         <i style={{ transform: `scaleX(${fraction})` }} />
       </div>
-      <span>{Math.ceil(remaining / 1000)}s</span>
+      <span>
+        {label && `${label} `}
+        {Math.ceil(remaining / 1000)}s
+      </span>
     </div>
   );
 }

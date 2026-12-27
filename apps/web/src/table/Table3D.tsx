@@ -496,7 +496,10 @@ export interface LiveTableProps {
     badge?: { text: string; kind: SeatBadgeKind } | null;
     /** Hand-strength hint, shown beside the viewer's nameplate. */
     hint?: string | null;
+    winner?: boolean;
   }[];
+  /** End-of-hand result, shown in place of the pot. */
+  banner?: { title: string; detail?: string | null } | null;
   /** Interactive markers for empty seats, keyed by relative seat index. */
   openSeats?: readonly { index: number; node: ReactNode }[];
   turnTimer?: { deadline: number; totalMs: number } | null;
@@ -540,7 +543,7 @@ export function LiveTable3D(model: LiveTableProps) {
           return (
             <div key={seat.index} data-anchor={`seat${seat.index}`} aria-hidden="true">
               <div
-                className={`seat3d${active ? ' active' : ''}${timer ? ' timed' : ''}${seat.folded ? ' folded' : ''}`}
+                className={`seat3d${active ? ' active' : ''}${timer ? ' timed' : ''}${seat.folded ? ' folded' : ''}${seat.winner ? ' winner' : ''}`}
               >
                 <div
                   className="avatar live-avatar"
@@ -578,10 +581,19 @@ export function LiveTable3D(model: LiveTableProps) {
               <div className="bet3d">{fmt(seat.bet)}</div>
             </div>
           ))}
-        {model.pot > 0 && (
-          <div data-anchor="pot" aria-hidden="true">
-            <div className="pot3d">Pot {fmt(model.pot)}</div>
+        {model.banner ? (
+          <div data-anchor="pot" role="status">
+            <div className="winner-banner">
+              <strong>🏆 {model.banner.title}</strong>
+              {model.banner.detail && <span>{model.banner.detail}</span>}
+            </div>
           </div>
+        ) : (
+          model.pot > 0 && (
+            <div data-anchor="pot" aria-hidden="true">
+              <div className="pot3d">Pot {fmt(model.pot)}</div>
+            </div>
+          )
         )}
         {model.reactions.map(({ index, emoji }) => (
           <div key={`reaction${index}`} data-anchor={`reaction${index}`} aria-hidden="true">

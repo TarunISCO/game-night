@@ -1560,3 +1560,68 @@ body {
   min-width: 180px;
   transform: translateX(-50%);
 }
+
+/* Showdown results */
+.winner-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 18px;
+  border: 1px solid rgba(240, 199, 94, 0.55);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(36, 28, 10, 0.92), rgba(14, 12, 8, 0.92));
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.45),
+    0 0 18px rgba(240, 199, 94, 0.25);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: banner-in 0.35s ease-out;
+}
+
+.winner-banner strong {
+  color: var(--gold);
+  font-size: 16px;
+}
+
+.winner-banner span {
+  color: #f5e6c4;
+  font-size: 12px;
+}
+
+@keyframes banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.94);
+  }
+}
+
+.live-table .seat3d.winner .avatar {
+  box-shadow:
+    0 0 0 3px var(--gold),
+    0 0 22px rgba(240, 199, 94, 0.7);
+}
+
+.live-table .seat3d.winner .plate {
+  border-color: rgba(240, 199, 94, 0.7);
+}
+
+.showdown-picks .toggle small {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.showdown-picks .toggle.on small {
+  color: inherit;
+}
+
+.dock.win .timer-bar i {
+  background: var(--gold);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .winner-banner {
+    animation: none;
+  }
+}
